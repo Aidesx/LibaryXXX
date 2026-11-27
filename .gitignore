@@ -1,0 +1,14 @@
+docs/
+.agents/
+.codex/
+skills/
+.impeccable/
+AGENTS.md
+*.md
+!README.md
+*.docx
+*.pdf
+.env
+.env.*
+!.env.example
+node_modules/
