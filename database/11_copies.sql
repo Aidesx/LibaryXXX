@@ -1,0 +1,17 @@
+ALTER TABLE Sach ADD COLUMN isbn VARCHAR(20) NULL AFTER tenSach;
+
+CREATE TABLE IF NOT EXISTS BanSao (
+  maBanSao VARCHAR(32) NOT NULL PRIMARY KEY,
+  maSach VARCHAR(20) NOT NULL,
+  viTri VARCHAR(40),
+  tinhTrang ENUM('TOT','HU_HONG','MAT') NOT NULL DEFAULT 'TOT',
+  trangThai ENUM('SAN_CO','DANG_MUON','THANH_LY') NOT NULL DEFAULT 'SAN_CO',
+  ngayNhap DATE,
+  ghiChu VARCHAR(255),
+  FOREIGN KEY (maSach) REFERENCES Sach(maSach) ON DELETE CASCADE,
+  INDEX idx_bansao_sach (maSach),
+  INDEX idx_bansao_status (trangThai)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+ALTER TABLE ChiTietPhieuMuon ADD COLUMN maBanSao VARCHAR(32) NULL;
+ALTER TABLE ChiTietPhieuMuon ADD CONSTRAINT fk_ctpm_bansao FOREIGN KEY (maBanSao) REFERENCES BanSao(maBanSao);
