@@ -1,0 +1,12 @@
+CoreUI Icons Free
+Copyright CoreUI
+
+Icons used by this application: cil-book, cil-list, cil-plus, cil-search,
+cil-clipboard, cil-warning.
+
+Icon artwork is licensed under Creative Commons Attribution 4.0 International
+(CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+CoreUI Icons: https://coreui.io/icons/
+
+The @coreui/icons package provides the SVG sprite at /icons.svg. The application
+references the icons from that sprite and does not alter the source artwork.
