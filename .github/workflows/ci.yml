@@ -27,7 +27,7 @@ jobs:
     env:
       DB_HOST: 127.0.0.1
       DB_PORT: 3306
-      DB_NAME: libaryxxx
+      DB_NAME: libaryxxx_test
       DB_USER: libaryxxx
       DB_PASSWORD: testpass
       TEST_DB_NAME: libaryxxx_test
