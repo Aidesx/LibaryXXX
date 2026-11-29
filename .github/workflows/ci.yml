@@ -13,7 +13,7 @@ jobs:
       mysql:
         image: mysql:8.4
         env:
-          MYSQL_DATABASE: libaryxxx_test
+          MYSQL_DATABASE: libaryxxx
           MYSQL_USER: libaryxxx
           MYSQL_PASSWORD: testpass
           MYSQL_ROOT_PASSWORD: root
@@ -27,7 +27,7 @@ jobs:
     env:
       DB_HOST: 127.0.0.1
       DB_PORT: 3306
-      DB_NAME: libaryxxx_test
+      DB_NAME: libaryxxx
       DB_USER: libaryxxx
       DB_PASSWORD: testpass
       TEST_DB_NAME: libaryxxx_test
@@ -39,5 +39,6 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - run: mysql -h 127.0.0.1 -uroot -proot -e "CREATE DATABASE IF NOT EXISTS libaryxxx_test; GRANT ALL PRIVILEGES ON libaryxxx_test.* TO 'libaryxxx'@'%'; FLUSH PRIVILEGES;"
       - run: npm run db:setup
       - run: npm test
