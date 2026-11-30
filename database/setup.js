@@ -6,7 +6,7 @@ import { hashPassword } from '../server/modules/auth/index.js';
 export async function setup(pool, password, adminPassword = password) {
   if (!password || password.length < 8) throw new Error('Đặt DEMO_PASSWORD tối thiểu 8 ký tự trong .env');
   if (!adminPassword || adminPassword.length < 8) throw new Error('Đặt ADMIN_PASSWORD tối thiểu 8 ký tự trong .env');
-  for (const file of ['05_schema.sql','06_sessions.sql','07_reader_portal.sql','08_outbox.sql','09_profile.sql','10_metadata_detail.sql','11_copies.sql','12_loan_lifecycle.sql','13_book_detail.sql','14_renewal.sql','15_fines.sql','16_config.sql','17_lost_overdue.sql','18_email.sql','19_audit.sql','20_stock_check.sql','21_news.sql','22_reservation_expiry.sql','23_social.sql','24_metadata_detail2.sql','25_lock_reason.sql','26_review_moderation.sql','27_auth_code_rules.sql']) {
+  for (const file of ['05_schema.sql','06_sessions.sql','07_reader_portal.sql','08_outbox.sql','09_profile.sql','10_metadata_detail.sql','11_copies.sql','12_loan_lifecycle.sql','13_book_detail.sql','14_renewal.sql','15_fines.sql','16_config.sql','17_lost_overdue.sql','18_email.sql','19_audit.sql','20_stock_check.sql','21_news.sql','22_reservation_expiry.sql','23_social.sql','24_metadata_detail2.sql','25_lock_reason.sql','26_review_moderation.sql','27_auth_code_rules.sql','28_lost_report_request.sql','29_notification_ref.sql']) {
     const source = await readFile(new URL(file,import.meta.url),'utf8');
     for (const sql of source.replace(/^--.*$/gm,'').split(';').map(s => s.trim()).filter(Boolean)) {
       const stmt = sql.replace(/^CREATE TABLE (?!IF NOT EXISTS)/i,'CREATE TABLE IF NOT EXISTS ');
