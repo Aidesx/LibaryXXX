@@ -6,6 +6,7 @@ skills/
 AGENTS.md
 *.md
 !README.md
+!ARCHITECTURE.md
 *.docx
 *.pdf
 .env
