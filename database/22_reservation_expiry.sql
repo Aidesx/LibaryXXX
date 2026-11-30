@@ -1,0 +1,1 @@
+ALTER TABLE YeuCauGiuSach ADD COLUMN hanNhanSach DATE NULL;

@@ -33,10 +33,10 @@ export async function borrowCopy(db, id) {
   return copyId;
 }
 
-export async function restoreCopy(db, id, copyId = null) {
+export async function restoreCopy(db, id, copyId = null, day = null) {
   if (copyId) {
     await db.execute("UPDATE BanSao SET trangThai='SAN_CO', tinhTrang=IF(tinhTrang='MAT','MAT',tinhTrang) WHERE maBanSao=?", [copyId]);
   }
   await db.execute('UPDATE Sach SET soLuongCon=soLuongCon+1 WHERE maSach=?', [id]);
-  await allocateNextHold(db, id);
+  await allocateNextHold(db, id, day || new Date().toISOString().slice(0,10));
 }

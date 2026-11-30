@@ -5,14 +5,15 @@ import { state } from '../state.js';
 import { openLoan } from './desk.js';
 
 function adminPage(name) {
-  for (const view of ['home', 'books', 'authors', 'genres', 'publishers', 'copies', 'readers', 'reader-detail', 'users', 'reports', 'settings', 'book-editor', 'reader-editor', 'user-editor']) {
+  for (const view of ['home', 'books', 'authors', 'genres', 'publishers', 'copies', 'readers', 'reader-detail', 'users', 'reports', 'settings', 'audit', 'news', 'suggestions', 'reviews', 'book-editor', 'reader-editor', 'user-editor', 'metadata-editor']) {
     el('admin-' + view).hidden = view !== name;
   }
   const navName = {
     'book-editor': 'books',
     'reader-editor': 'readers',
     'reader-detail': 'readers',
-    'user-editor': 'users'
+    'user-editor': 'users',
+    'metadata-editor': el('metadata-type').value === 'authors' ? 'authors' : el('metadata-type').value === 'genres' ? 'genres' : 'publishers'
   }[name] || name;
   for (const control of document.querySelectorAll('[data-admin-view]')) {
     if (control.dataset.adminView === navName) control.setAttribute('aria-current', 'page');
@@ -44,7 +45,7 @@ function writeAdminRoute(name, replace = false, recordKey = null) {
 
 function readAdminRoute() {
   const [, section, mode, key] = location.hash.replace(/^#/, '').split('/');
-  if (!['home', 'books', 'authors', 'genres', 'publishers', 'copies', 'readers', 'users', 'reports', 'settings'].includes(section)) return { section: 'home' };
+  if (!['home', 'books', 'authors', 'genres', 'publishers', 'copies', 'readers', 'users', 'reports', 'settings', 'audit', 'news', 'suggestions', 'reviews'].includes(section)) return { section: 'home' };
   if (section === 'books' && mode === 'new') return { section, editor: 'book-editor' };
   if (section === 'readers' && mode === 'new') return { section, editor: 'reader-editor' };
   if (section === 'users' && mode === 'new') return { section, editor: 'user-editor' };
@@ -77,7 +78,7 @@ export async function restoreAdminRoute() {
       ({ 'book-editor': editBook, 'reader-editor': editReader, 'user-editor': editUser })[route.editor](record, false);
       return;
     }
-    notice('Không tìm thấy thông tin cần chỉnh sửa.', true);
+    document.dispatchEvent(new CustomEvent('app:error', { detail: { status: 404, message: 'Không tìm thấy thông tin cần chỉnh sửa.' } }));
     return;
   }
   ({ 'book-editor': editBook, 'reader-editor': editReader, 'user-editor': editUser })[route.editor](null, false);
@@ -88,7 +89,8 @@ export async function openAdminView(name, { route = true } = {}) {
   notice();
   adminPage(name);
   if (name === 'home') {
-    const data = await api('/admin/overview');
+    let data;
+  try { data = await api('/admin/overview'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
     el('metric-books').textContent = data.books;
     el('metric-readers').textContent = data.readers;
     el('metric-staff').textContent = data.staff;
@@ -101,6 +103,10 @@ export async function openAdminView(name, { route = true } = {}) {
   else if (name === 'users') await loadAdminUsers();
   else if (name === 'reports') await loadAdminReports();
   else if (name === 'settings') await loadAdminSettings();
+  else if (name === 'audit') await loadAdminAudit();
+  else if (name === 'news') await loadAdminNews();
+  else if (name === 'suggestions') await loadAdminSuggestions();
+  else if (name === 'reviews') await loadAdminReviews();
   else if (name === 'copies') await loadAdminCopies();
 }
 
@@ -123,7 +129,8 @@ function adminActions(onEdit, onDelete) {
 }
 
 async function loadAdminBooks() {
-  const rows = await api('/admin/books');
+  let rows;
+  try { rows = await api('/admin/books'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('admin-book-rows').replaceChildren(...rows.map(book => adminRow(
     [
       ['Mã sách', book.maSach],
@@ -160,14 +167,15 @@ async function fillSelect(id, endpoint, valueField, labelField, selected) {
 
 
 async function loadAdminAuthors() {
-  const rows = await api('/admin/authors');
+  let rows;
+  try { rows = await api('/admin/authors'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('admin-author-rows').replaceChildren(...rows.map(row => {
     const tr = document.createElement('tr');
     tr.append(text('td', row.maTG), text('td', row.tenTG));
     const actions = document.createElement('td');
     actions.append(button('Sửa', () => openMetadataEditor('authors', row)), button('Xóa', async () => {
       if (!confirm('Xóa tác giả này?')) return;
-      await api('/admin/authors/' + row.maTG, 'DELETE').catch(() => {});
+      await api('/admin/authors/' + row.maTG, 'DELETE');
       await loadAdminAuthors();
       popup('Đã xóa tác giả.');
     }));
@@ -178,14 +186,15 @@ async function loadAdminAuthors() {
 }
 
 async function loadAdminGenres() {
-  const rows = await api('/admin/genres');
+  let rows;
+  try { rows = await api('/admin/genres'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('admin-genre-rows').replaceChildren(...rows.map(row => {
     const tr = document.createElement('tr');
     tr.append(text('td', row.maTL), text('td', row.tenTL));
     const actions = document.createElement('td');
     actions.append(button('Sửa', () => openMetadataEditor('genres', row)), button('Xóa', async () => {
       if (!confirm('Xóa thể loại này?')) return;
-      await api('/admin/genres/' + row.maTL, 'DELETE').catch(() => {});
+      await api('/admin/genres/' + row.maTL, 'DELETE');
       await loadAdminGenres();
       popup('Đã xóa thể loại.');
     }));
@@ -196,14 +205,15 @@ async function loadAdminGenres() {
 }
 
 async function loadAdminPublishers() {
-  const rows = await api('/admin/publishers');
+  let rows;
+  try { rows = await api('/admin/publishers'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('admin-publisher-rows').replaceChildren(...rows.map(row => {
     const tr = document.createElement('tr');
     tr.append(text('td', row.maNXB), text('td', row.tenNXB));
     const actions = document.createElement('td');
     actions.append(button('Sửa', () => openMetadataEditor('publishers', row)), button('Xóa', async () => {
       if (!confirm('Xóa nhà xuất bản này?')) return;
-      await api('/admin/publishers/' + row.maNXB, 'DELETE').catch(() => {});
+      await api('/admin/publishers/' + row.maNXB, 'DELETE');
       await loadAdminPublishers();
       popup('Đã xóa nhà xuất bản.');
     }));
@@ -231,6 +241,8 @@ export async function editBook(book = null, route = true) {
     el('book-title').value = book.tenSach ?? '';
     el('book-year').value = book.namXuatBan ? book.namXuatBan + '-01-01' : '';
     el('book-shelf').value = book.viTriKe ?? '';
+    el('book-description').value = book.moTa ?? '';
+    el('book-cover-url').value = book.anhBia ?? '';
     el('book-total').value = book.soLuongTong ?? '';
   }
   el('book-code').readOnly = !!book;
@@ -255,7 +267,8 @@ export async function saveBook() {
 }
 
 async function loadAdminReaders() {
-  const rows = await api('/admin/readers');
+  let rows;
+  try { rows = await api('/admin/readers'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('admin-reader-rows').replaceChildren(...rows.map(reader => adminRow(
     [
       ['Mã thẻ', reader.maDG],
@@ -273,7 +286,16 @@ async function loadAdminReaders() {
 }
 
 export async function loadAdminReaderDetail(code, route = true) {
-  const reader = await api('/admin/readers/' + encodeURIComponent(code));
+  let reader;
+  try {
+    reader = await api('/admin/readers/' + encodeURIComponent(code));
+  } catch (e) {
+    if (e?.status === 403 || e?.status === 404 || e?.status >= 500) {
+      document.dispatchEvent(new CustomEvent('app:error', { detail: { status: e.status, message: e.message } }));
+      return;
+    }
+    throw e;
+  }
   state.currentAdminReader = reader;
   el('admin-reader-detail-title').textContent = 'Hồ sơ độc giả · ' + reader.maDG;
   el('admin-reader-detail-subtitle').textContent = 'Kiểm tra trạng thái thẻ và toàn bộ phiếu mượn trước khi lập phiếu mới.';
@@ -281,6 +303,13 @@ export async function loadAdminReaderDetail(code, route = true) {
   el('reader-detail-name').textContent = reader.tenTrenThe;
   el('reader-detail-status').replaceChildren(badge(reader.trangThaiThe));
   el('reader-detail-loan').disabled = reader.trangThaiThe !== 'HOAT_DONG';
+  const unlock = el('reader-detail-unlock');
+  unlock.hidden = reader.trangThaiThe === 'HOAT_DONG';
+  unlock.onclick = async () => {
+    await api('/admin/readers/' + encodeURIComponent(reader.maDG), 'PUT', { tenTrenThe: reader.tenTrenThe, trangThaiThe: 'HOAT_DONG', anhDaiDien: reader.anhDaiDien });
+    popup('Đã mở khóa thẻ.');
+    await loadAdminReaderDetail(reader.maDG);
+  };
   el('admin-reader-loan-rows').replaceChildren(...reader.loans.map(loan => {
     const row = document.createElement('tr');
     for (const [label, value] of [
@@ -328,6 +357,9 @@ export function editReader(reader = null, route = true) {
     el('reader-name').value = reader.tenTrenThe;
     el('reader-status').value = reader.trangThaiThe;
     el('reader-avatar').value = reader.anhDaiDien || '';
+    el('reader-lock-reason').value = reader.lyDoKhoa || '';
+  } else {
+    el('reader-lock-reason').value = '';
   }
   el('reader-code').readOnly = !!reader;
   adminPage('reader-editor');
@@ -358,7 +390,8 @@ export async function saveReader() {
 }
 
 async function loadAdminUsers() {
-  const rows = await api('/admin/users');
+  let rows;
+  try { rows = await api('/admin/users'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('admin-user-rows').replaceChildren(...rows.map(user => {
     const controls = adminActions(
       () => editUser(user),
@@ -424,10 +457,18 @@ export function openMetadataEditor(type, record = null) {
   el('metadata-name').value = record ? (record[type === 'authors' ? 'tenTG' : type === 'genres' ? 'tenTL' : 'tenNXB'] || '') : '';
   el('metadata-description').value = record?.moTa || '';
   el('metadata-avatar').value = record?.anhDaiDien || '';
+  el('metadata-avatar-file').value = '';
+  el('metadata-birth').value = record?.ngaySinh || '';
   el('metadata-website').value = record?.website || '';
-  el('metadata-website-wrap').hidden = type !== 'publishers';
-  el('metadata-dialog-title').textContent = record ? 'Chỉnh sửa' : 'Thêm mới';
-  el('metadata-dialog').showModal();
+  el('metadata-address').value = record?.diaChi || '';
+  el('metadata-author-wrap').hidden = type !== 'authors';
+  el('metadata-publisher-wrap').hidden = type !== 'publishers';
+  el('admin-metadata-editor-title').textContent = record ? 'Chỉnh sửa' : 'Thêm mới';
+  el('admin-metadata-editor-subtitle').textContent = record
+    ? 'Cập nhật thông tin ' + (type === 'authors' ? 'tác giả' : type === 'genres' ? 'thể loại' : 'nhà xuất bản') + '.'
+    : 'Nhập thông tin mới cho ' + (type === 'authors' ? 'tác giả' : type === 'genres' ? 'thể loại' : 'nhà xuất bản') + '.';
+  adminPage('metadata-editor');
+  el('metadata-name').focus();
 }
 
 export async function saveMetadata() {
@@ -440,47 +481,94 @@ export async function saveMetadata() {
     moTa: el('metadata-description').value,
     anhDaiDien: el('metadata-avatar').value
   };
-  if (type === 'publishers') data.website = el('metadata-website').value;
+  if (type === 'authors') data.ngaySinh = el('metadata-birth').value || null;
+  if (type === 'publishers') {
+    data.website = el('metadata-website').value;
+    data.diaChi = el('metadata-address').value;
+  }
   try {
     if (id) await api('/admin/' + endpoint + '/' + id, 'PUT', data);
     else await api('/admin/' + endpoint, 'POST', data);
-    el('metadata-dialog').close();
+    el('admin-metadata-editor').hidden = true;
+    adminPage(type);
+    if (type === 'authors') await loadAdminAuthors();
+    else if (type === 'genres') await loadAdminGenres();
+    else await loadAdminPublishers();
     popup('Đã lưu thành công.');
-    await openAdminView(type);
   } catch (error) {
     notice(error.message, true);
     popup(error.message, true);
   }
 }
 
-el('metadata-save').addEventListener('click', () => saveMetadata());
-el('metadata-dialog').querySelector('button[value="cancel"]').addEventListener('click', () => el('metadata-dialog').close());
+el('metadata-save').addEventListener('click', (event) => {
+  event.preventDefault();
+  saveMetadata();
+});
+el('metadata-cancel').addEventListener('click', () => {
+  el('admin-metadata-editor').hidden = true;
+  adminPage(el('metadata-type').value);
+});
+el('metadata-back').addEventListener('click', () => {
+  el('admin-metadata-editor').hidden = true;
+  adminPage(el('metadata-type').value);
+});
 
 async function loadAdminReports() {
-  const data = await api('/admin/overview');
+  let data;
+  try { data = await api('/admin/overview'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('report-books').textContent = data.books;
   el('report-readers').textContent = data.readers;
   el('report-staff').textContent = data.staff;
   el('report-loans').textContent = data.openLoans;
   el('report-holds').textContent = data.activeHolds;
-}
 
-async function loadAdminSettings() {
-  const items = [
-    ['Thời gian mượn (ngày)', '14'],
-    ['Phạt mỗi ngày (đ)', '2000'],
-    ['Múi giờ nghiệp vụ', 'Asia/Ho_Chi_Minh'],
-    ['Thời hạn phiên (giờ)', '8']
-  ];
-  el('settings-list').replaceChildren(...items.map(([name, value]) => {
-    const pair = document.createElement('div');
-    pair.append(Object.assign(document.createElement('dt'), { textContent: name }), Object.assign(document.createElement('dd'), { textContent: value }));
-    return pair;
+  const overdue = await api('/admin/reports/overdue');
+  el('report-overdue-rows').replaceChildren(...overdue.map(row => {
+    const tr = document.createElement('tr');
+    tr.append(text('td', 'PM' + row.maPhieu), text('td', row.tenTrenThe), text('td', row.ngayHenTra), text('td', row.soCuon));
+    return tr;
+  }));
+
+  const top = await api('/admin/reports/top-books');
+  el('report-top-rows').replaceChildren(...top.map(row => {
+    const tr = document.createElement('tr');
+    tr.append(text('td', row.maSach), text('td', row.tenSach), text('td', row.tenTG), text('td', row.luotMuon));
+    return tr;
+  }));
+
+  const fines = await api('/admin/reports/fines');
+  el('report-fine-rows').replaceChildren(...fines.map(row => {
+    const tr = document.createElement('tr');
+    tr.append(text('td', 'PM' + row.maPhieu), text('td', row.tenTrenThe), text('td', row.tongPhat), text('td', row.daThanhToan), text('td', row.conLai));
+    return tr;
   }));
 }
 
+async function loadAdminSettings() {
+  let rows;
+  try { rows = await api('/admin/config'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
+  const list = el('settings-list');
+  list.replaceChildren();
+  for (const row of rows) {
+    const wrap = document.createElement('div');
+    const label = document.createElement('label');
+    label.textContent = row.moTa || row.khoa;
+    const input = document.createElement('input');
+    input.value = row.giaTri;
+    input.dataset.key = row.khoa;
+    const save = button('Lưu', async () => {
+      await api('/admin/config/' + row.khoa, 'PUT', { giaTri: input.value });
+      popup('Đã lưu ' + row.khoa);
+    });
+    wrap.append(label, input, save);
+    list.append(wrap);
+  }
+}
+
 async function loadAdminCopies() {
-  const rows = await api('/admin/copies');
+  let rows;
+  try { rows = await api('/admin/copies'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('admin-copy-rows').replaceChildren(...rows.map(row => {
     const tr = document.createElement('tr');
     tr.append(text('td', row.maBanSao), text('td', row.maSach), text('td', row.viTri || ''), text('td', row.tinhTrang), text('td', row.trangThai));
@@ -497,8 +585,94 @@ async function loadAdminCopies() {
   el('admin-copies-empty').hidden = rows.length > 0;
 }
 
+async function loadAdminAudit() {
+  let rows;
+  try { rows = await api('/admin/audit?limit=100'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
+  el('admin-audit-rows').replaceChildren(...rows.map(row => {
+    const tr = document.createElement('tr');
+    tr.append(text('td', row.thoiGian), text('td', row.hoTen || row.tenDangNhap || ''), text('td', row.hanhDong), text('td', row.doiTuong), text('td', row.maDoiTuong || ''));
+    return tr;
+  }));
+  el('admin-audit-empty').hidden = rows.length > 0;
+}
+
+async function loadAdminNews() {
+  let rows;
+  try { rows = await api('/admin/news'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
+  el('admin-news-rows').replaceChildren(...rows.map(row => {
+    const tr = document.createElement('tr');
+    tr.append(text('td', row.maTin), text('td', row.tieuDe), text('td', row.loai), text('td', row.hienThi ? 'Hiện' : 'Ẩn'));
+    const actions = document.createElement('td');
+    actions.append(button('Sửa', () => {
+      el('news-editor').hidden = false;
+      el('news-title').value = row.tieuDe;
+      el('news-type').value = row.loai;
+      el('news-visible').value = row.hienThi ? '1' : '0';
+      el('news-date').value = String(row.ngayDang).slice(0, 10);
+      el('news-content').value = row.noiDung;
+      el('news-form').dataset.id = row.maTin;
+    }));
+    actions.append(button('Xóa', async () => {
+      if (!confirm('Xóa nội dung này?')) return;
+      await api('/admin/news/' + row.maTin, 'DELETE');
+      popup('Đã xóa.');
+      await loadAdminNews();
+    }));
+    tr.append(actions);
+    return tr;
+  }));
+  el('admin-news-empty').hidden = rows.length > 0;
+}
+
+async function loadAdminSuggestions() {
+  let rows;
+  try { rows = await api('/admin/suggestions'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
+  el('admin-suggestion-rows').replaceChildren(...rows.map(row => {
+    const tr = document.createElement('tr');
+    tr.append(text('td', row.maDeXuat), text('td', row.tenSach), text('td', row.tenTG || ''), text('td', row.tenTrenThe), text('td', row.trangThai));
+    const actions = document.createElement('td');
+    actions.append(button('Đã mua', async () => { await api('/admin/suggestions/' + row.maDeXuat, 'PUT', { trangThai: 'DA_MUA' }); await loadAdminSuggestions(); popup('Đã cập nhật.'); }));
+    actions.append(button('Từ chối', async () => { await api('/admin/suggestions/' + row.maDeXuat, 'PUT', { trangThai: 'TU_CHOI' }); await loadAdminSuggestions(); popup('Đã cập nhật.'); }));
+    tr.append(actions);
+    return tr;
+  }));
+  el('admin-suggestions-empty').hidden = rows.length > 0;
+}
+
+async function loadAdminReviews() {
+  let rows;
+  try { rows = await api('/admin/reviews'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
+  el('admin-review-rows').replaceChildren(...rows.map(row => {
+    const tr = document.createElement('tr');
+    tr.append(
+      text('td', row.maDanhGia),
+      text('td', row.tenSach || ''),
+      text('td', row.tenTrenThe || ''),
+      text('td', row.diem),
+      text('td', row.noiDung || ''),
+      text('td', row.trangThai)
+    );
+    const actions = document.createElement('td');
+    actions.append(button('Duyệt', async () => {
+      await api('/admin/reviews/' + row.maDanhGia, 'PUT', { trangThai: 'DA_DUYET' });
+      await loadAdminReviews();
+      popup('Đã duyệt đánh giá.');
+    }));
+    actions.append(button('Từ chối', async () => {
+      const reason = prompt('Lý do từ chối (tùy chọn):') || '';
+      await api('/admin/reviews/' + row.maDanhGia, 'PUT', { trangThai: 'TU_CHOI', lyDoTuChoi: reason });
+      await loadAdminReviews();
+      popup('Đã từ chối đánh giá.');
+    }));
+    tr.append(actions);
+    return tr;
+  }));
+  el('admin-reviews-empty').hidden = rows.length > 0;
+}
+
 async function refreshAdminMetrics() {
-  const data = await api('/admin/overview');
+  let data;
+  try { data = await api('/admin/overview'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('metric-books').textContent = data.books;
   el('metric-readers').textContent = data.readers;
   el('metric-staff').textContent = data.staff;

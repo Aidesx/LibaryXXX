@@ -1,6 +1,7 @@
 import { HttpError } from '../../errors.js';
 import { code } from '../../validation.js';
 import { assertActive, lockCard } from '../readers/index.js';
+import { addDays } from '../../db/index.js';
 import { recordEvent } from '../../shared/events/outbox.js';
 
 export const HOLD_STATUS_LABELS = Object.freeze({
@@ -26,7 +27,7 @@ export async function countReserved(db, bookId) {
  * Cấp bản đang rảnh cho yêu cầu chờ cũ nhất. Hàm này chỉ được gọi sau khi
  * một bản đã thực sự trở lại kho (trả sách, hủy hoặc từ chối giữ).
  */
-export async function allocateNextHold(db, bookId) {
+export async function allocateNextHold(db, bookId, day) {
   while (true) {
     const [[book]] = await db.execute('SELECT soLuongCon FROM Sach WHERE maSach=? FOR UPDATE', [bookId]);
     if (!book) return;
@@ -39,7 +40,7 @@ export async function allocateNextHold(db, bookId) {
       [bookId]
     );
     if (!next) return;
-    await db.execute("UPDATE YeuCauGiuSach SET trangThai='SAN_SANG' WHERE maYeuCauGiu=?", [next.maYeuCauGiu]);
+    await db.execute("UPDATE YeuCauGiuSach SET trangThai='SAN_SANG', hanNhanSach=? WHERE maYeuCauGiu=?", [addDays(day, 2), next.maYeuCauGiu]);
   }
 }
 
@@ -62,8 +63,8 @@ export async function createHoldInTransaction(db, card, bookId, day) {
   const reserved = await countReserved(db, id);
   const status = Number(book.soLuongCon) > reserved ? 'SAN_SANG' : 'CHO_SACH';
   const [created] = await db.execute(
-    'INSERT INTO YeuCauGiuSach(maDG,maSach,trangThai,ngayYeuCau) VALUES(?,?,?,?)',
-    [card.maDG, id, status, `${day} 00:00:00`]
+    'INSERT INTO YeuCauGiuSach(maDG,maSach,trangThai,ngayYeuCau,hanNhanSach) VALUES(?,?,?,?,?)',
+    [card.maDG, id, status, `${day} 00:00:00`, status === 'SAN_SANG' ? addDays(day, 2) : null]
   );
   await recordEvent(db, {
     type: 'HoldCreated',
@@ -85,7 +86,7 @@ export async function createHoldInTransaction(db, card, bookId, day) {
   };
 }
 
-export async function cancelHoldInTransaction(db, holdId, cardId) {
+export async function cancelHoldInTransaction(db, holdId, cardId, day) {
   const [[identity]] = await db.execute(
     'SELECT maSach FROM YeuCauGiuSach WHERE maYeuCauGiu=? AND maDG=?',
     [holdId, cardId]
@@ -118,7 +119,7 @@ export async function cancelHoldInTransaction(db, holdId, cardId) {
   }
 }
 
-export async function rejectHoldInTransaction(db, holdId) {
+export async function rejectHoldInTransaction(db, holdId, day) {
   const [[identity]] = await db.execute(
     'SELECT maDG,maSach FROM YeuCauGiuSach WHERE maYeuCauGiu=?',
     [holdId]
@@ -142,7 +143,7 @@ export async function rejectHoldInTransaction(db, holdId) {
     payload: { maYeuCauGiu: String(holdId), maSach: identity.maSach }
   });
   if (freed) {
-    await allocateNextHold(db, identity.maSach);
+    await allocateNextHold(db, identity.maSach, day);
     await recordEvent(db, {
       type: 'BookAvailabilityChanged',
       aggregateType: 'Book',
@@ -150,6 +151,18 @@ export async function rejectHoldInTransaction(db, holdId) {
       payload: { maSach: identity.maSach }
     });
   }
+}
+
+export async function expireHolds(db, day) {
+  const [rows] = await db.execute(
+    "SELECT maYeuCauGiu,maSach FROM YeuCauGiuSach WHERE trangThai='SAN_SANG' AND hanNhanSach IS NOT NULL AND hanNhanSach < ?",
+    [day]
+  );
+  for (const row of rows) {
+    await db.execute("UPDATE YeuCauGiuSach SET trangThai='DA_HUY' WHERE maYeuCauGiu=?", [row.maYeuCauGiu]);
+    await allocateNextHold(db, row.maSach, day);
+  }
+  return rows.length;
 }
 
 export async function findHold(db, holdId) {

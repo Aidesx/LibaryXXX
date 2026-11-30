@@ -20,7 +20,10 @@ export async function api(path, method = 'GET', body) {
       if (dialog?.open) dialog.close();
       unauthorized();
     }
-    throw new Error(data.message);
+    const error = new Error(data.message || 'Yêu cầu thất bại.');
+    error.status = response.status;
+    error.data = data;
+    throw error;
   }
   return data;
 }

@@ -18,7 +18,7 @@ export function registerCirculationHolds(api, pool, today) {
 
   router.get('/holds', async (req, res) => {
     const [rows] = await pool.execute(
-      `SELECT h.maYeuCauGiu,h.maDG,d.tenTrenThe,h.maSach,s.tenSach,t.tenTG,h.trangThai,h.ngayYeuCau
+      `SELECT h.maYeuCauGiu,h.maDG,d.tenTrenThe,h.maSach,s.tenSach,t.tenTG,h.trangThai,h.ngayYeuCau,h.hanNhanSach
        FROM YeuCauGiuSach h
        JOIN DocGia d USING(maDG)
        JOIN Sach s USING(maSach)
@@ -38,7 +38,7 @@ export function registerCirculationHolds(api, pool, today) {
 
   router.post('/holds/:id/reject', async (req, res) => {
     const id = positiveId(req.params.id, 'yêu cầu giữ sách');
-    await transaction(pool, db => rejectHoldInTransaction(db, id));
+    await transaction(pool, db => rejectHoldInTransaction(db, id, today()));
     res.sendStatus(204);
   });
 

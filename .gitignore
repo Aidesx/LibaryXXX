@@ -13,3 +13,5 @@ AGENTS.md
 .env.*
 !.env.example
 node_modules/
+.venv/
+tmp_*

@@ -175,8 +175,8 @@ test('TC11 · Admin quản lý độc giả và tài khoản; thủ thư bị ch
 test('TC12 · độc giả đăng ký, giữ sách theo FIFO, nhận phiếu và theo dõi lịch sử',async()=>{
   day='2026-11-01';
   const usernameA='reader'+tag.toLowerCase(), usernameB='readerb'+tag.toLowerCase();
-  const registeredA=await call('/register','POST',{hoTen:'Reader A '+tag,tenDangNhap:usernameA,matKhau:password});
-  const registeredB=await call('/register','POST',{hoTen:'Reader B '+tag,tenDangNhap:usernameB,matKhau:password});
+  const registeredA=await call('/register','POST',{hoTen:'Reader A '+tag,email:usernameA+'@test.local',tenDangNhap:usernameA,matKhau:password});
+  const registeredB=await call('/register','POST',{hoTen:'Reader B '+tag,email:usernameB+'@test.local',tenDangNhap:usernameB,matKhau:password});
   assert.equal(registeredA.status,201); assert.equal(registeredB.status,201);
   const loginA=await call('/session','POST',{username:usernameA,password}), loginB=await call('/session','POST',{username:usernameB,password});
   assert.equal(loginA.status,200); assert.equal(loginA.body.vaiTro,'DOC_GIA');
@@ -207,8 +207,8 @@ test('TC13 · giảm tổng sách không lấn bản đang giữ; xóa thẻ t�
   const book='H'+tag;
   assert.equal((await call('/admin/books','POST',{maSach:book,tenSach:'Hold '+tag,tenTL:'Văn học',tenTG:'Author '+tag,soLuongTong:2},admin)).status,201);
   const usernameA='holda'+tag.toLowerCase(), usernameB='holdb'+tag.toLowerCase();
-  assert.equal((await call('/register','POST',{hoTen:'Hold A',tenDangNhap:usernameA,matKhau:password})).status,201);
-  assert.equal((await call('/register','POST',{hoTen:'Hold B',tenDangNhap:usernameB,matKhau:password})).status,201);
+  assert.equal((await call('/register','POST',{hoTen:'Hold A',email:usernameA+'@test.local',tenDangNhap:usernameA,matKhau:password})).status,201);
+  assert.equal((await call('/register','POST',{hoTen:'Hold B',email:usernameB+'@test.local',tenDangNhap:usernameB,matKhau:password})).status,201);
   const loginA=await call('/session','POST',{username:usernameA,password});
   const loginB=await call('/session','POST',{username:usernameB,password});
   const holdA=await call('/reader/holds','POST',{maSach:book},loginA.cookie);
@@ -231,7 +231,7 @@ test('TC13 · giảm tổng sách không lấn bản đang giữ; xóa thẻ t�
   assert.equal((await call('/admin/books/'+fresh,'DELETE',null,admin)).status,204);
 
   const orphan='orphan'+tag.toLowerCase();
-  const registered=await call('/register','POST',{hoTen:'Orphan',tenDangNhap:orphan,matKhau:password});
+  const registered=await call('/register','POST',{hoTen:'Orphan',email:orphan+'@test.local',tenDangNhap:orphan,matKhau:password});
   assert.equal(registered.status,201);
   assert.equal((await call('/admin/readers/'+registered.body.maDG,'DELETE',null,admin)).status,204);
   const [[left]]=await pool.execute('SELECT COUNT(*) AS n FROM NguoiDung WHERE tenDangNhap=?',[orphan]);

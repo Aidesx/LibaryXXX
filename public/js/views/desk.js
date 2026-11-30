@@ -4,22 +4,46 @@ import { date, labels, money } from '../core/format.js';
 import { state } from '../state.js';
 
 function show(view) {
-  for (const name of ['ledger', 'create', 'detail', 'hold-queue', 'approval-queue']) el(name).hidden = name !== view;
+  for (const name of ['ledger', 'create', 'detail', 'hold-queue', 'approval-queue', 'fines', 'dashboard', 'stock-check', 'reader-lookup']) el(name).hidden = name !== view;
   for (const [id, active] of [
     ['nav-loans', view === 'ledger' || view === 'detail'],
     ['nav-create', view === 'create'],
-    ['nav-holds', view === 'hold-queue']
+    ['nav-holds', view === 'hold-queue'],
+    ['nav-reader-lookup', view === 'reader-lookup']
   ]) {
     if (active) el(id).setAttribute('aria-current', 'page');
     else el(id).removeAttribute('aria-current');
   }
 }
 
+export async function loadDashboard() {
+  notice();
+  show('dashboard');
+  let loans;
+  try { loans = await api('/loans'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
+  const today = new Date().toISOString().slice(0, 10);
+  const pending = loans.filter(l => l.trangThaiPhieu === 'CHO_DUYET');
+  const due = loans.filter(l => l.trangThaiPhieu === 'DANG_MUON' && l.ngayHenTra === today);
+  const overdue = loans.filter(l => l.trangThaiPhieu === 'DANG_MUON' && l.ngayHenTra < today);
+  el('dash-pending').textContent = pending.length;
+  el('dash-due').textContent = due.length;
+  el('dash-overdue').textContent = overdue.length;
+  el('dash-pending-rows').replaceChildren(...pending.map(loan => {
+    const row = document.createElement('tr');
+    row.append(text('td', 'PM' + loan.maPhieu), text('td', loan.tenTrenThe), text('td', loan.trangThaiPhieu));
+    const actions = document.createElement('td');
+    actions.append(button('Duyệt', async () => { await api('/loans/' + loan.maPhieu + '/approve', 'POST', {}); popup('Đã duyệt'); await loadDashboard(); }));
+    row.append(actions);
+    return row;
+  }));
+}
+
 export async function ledger() {
   notice();
   show('ledger');
   const query = new URLSearchParams({ q: el('query').value, status: el('status').value });
-  const rows = await api('/loans?' + query);
+  let rows;
+  try { rows = await api('/loans?' + query); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('empty').hidden = rows.length > 0;
   el('loan-table-region').hidden = rows.length === 0;
   el('loan-rows').replaceChildren(...rows.map(loan => {
@@ -151,7 +175,23 @@ export function displayReceipt(data) {
     return row;
   }));
   syncReturnButton();
+  const reportBtn = button('Báo mất/hỏng', async () => {
+    const maSach = prompt('Mã sách báo mất/hỏng:');
+    if (!maSach) return;
+    const loai = prompt('Loại (MAT/HONG):', 'MAT') || 'MAT';
+    const moTa = prompt('Mô tả:') || '';
+    const tienDenBu = prompt('Tiền đền bù:', '0') || '0';
+    await api('/loans/' + state.receipt.maPhieu + '/report-lost', 'POST', { maSach, loai, moTa, tienDenBu: Number(tienDenBu) });
+    popup('Đã báo mất/hỏng.');
+    await openLoan(state.receipt.maPhieu);
+  });
+  reportBtn.className = 'danger';
+  const actions = el('prepare-return').parentElement;
+  // remove previous report button
+  actions.querySelectorAll('.danger').forEach(n => n.remove());
+  actions.append(reportBtn);
 }
+
 
 export function picked() {
   return [...el('return-list').querySelectorAll('input:checked')].map(box => box.value);
@@ -166,13 +206,24 @@ function syncReturnButton() {
 
 export async function openLoan(id) {
   notice();
-  displayReceipt(await api('/loans/' + id));
+  let loan;
+  try {
+    loan = await api('/loans/' + id);
+  } catch (e) {
+    if (e?.status === 403 || e?.status === 404 || e?.status >= 500) {
+      document.dispatchEvent(new CustomEvent('app:error', { detail: { status: e.status, message: e.message } }));
+      return;
+    }
+    throw e;
+  }
+  displayReceipt(loan);
 }
 
 export async function loadHoldQueue() {
   notice();
   show('hold-queue');
-  const rows = await api('/holds');
+  let rows;
+  try { rows = await api('/holds'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('hold-queue-empty').hidden = rows.length > 0;
   el('hold-queue-rows').replaceChildren(...rows.map(hold => {
     const row = document.createElement('tr');
@@ -212,7 +263,8 @@ export async function loadHoldQueue() {
 export async function loadApprovalQueue() {
   notice();
   show('approval-queue');
-  const rows = await api('/loans?status=CHO_DUYET');
+  let rows;
+  try { rows = await api('/loans?status=CHO_DUYET'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
   el('approval-empty').hidden = rows.length > 0;
   el('approval-rows').replaceChildren(...rows.map(loan => {
     const row = document.createElement('tr');
@@ -242,6 +294,128 @@ export async function loadApprovalQueue() {
   }));
 }
 
+export async function loadFines() {
+  notice();
+  show('fines');
+  let rows;
+  try { rows = await api('/fines'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
+  el('fines-empty').hidden = rows.length > 0;
+  el('fine-rows').replaceChildren(...rows.map(row => {
+    const tr = document.createElement('tr');
+    tr.append(text('td', 'PM' + row.maPhieu), text('td', row.tenTrenThe), text('td', row.tongPhat), text('td', row.daThanhToan), text('td', row.conLai));
+    const actions = document.createElement('td');
+    const btn = button('Thanh toán', async () => {
+      const amount = prompt('Số tiền thanh toán:', row.conLai);
+      if (!amount) return;
+      await api('/fines/' + row.maPhieu + '/pay', 'POST', { soTien: Number(amount) });
+      popup('Đã ghi nhận thanh toán.');
+      await loadFines();
+    });
+    actions.append(btn);
+    tr.append(actions);
+    return tr;
+  }));
+}
+
+export async function loadStockCheck() {
+  notice();
+  show('stock-check');
+  let rows;
+  try { rows = await api('/stock-check'); } catch (e) { if (e?.status===403||e?.status===404||e?.status>=500){document.dispatchEvent(new CustomEvent('app:error',{detail:{status:e.status,message:e.message}})); return;} throw e; }
+  el('stock-empty').hidden = rows.length > 0;
+  el('stock-rows').replaceChildren(...rows.map(row => {
+    const tr = document.createElement('tr');
+    tr.append(text('td', row.maSach), text('td', row.tenSach), text('td', row.soLuongTong), text('td', row.soLuongCon), text('td', row.copyTotal), text('td', row.copyAvailable), text('td', row.lechTong + '/' + row.lechCon));
+    const actions = document.createElement('td');
+    actions.append(button('Ghi nhận', async () => {
+      const actual = prompt('Số lượng thực tế (còn):', row.soLuongCon);
+      if (actual === null) return;
+      const note = prompt('Ghi chú:') || '';
+      const adjust = confirm('Điều chỉnh tồn kho theo số thực tế?');
+      await api('/stock-check', 'POST', { maSach: row.maSach, soLuongThucTe: Number(actual), ghiChu: note, dieuChinh: adjust });
+      popup('Đã ghi nhận kiểm kê.');
+      await loadStockCheck();
+    }));
+    tr.append(actions);
+    return tr;
+  }));
+}
+
+export async function loadReaderLookup() {
+  notice();
+  show('reader-lookup');
+  const form = el('reader-lookup-form');
+  if (!form.dataset.bound) {
+    form.dataset.bound = '1';
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = el('reader-lookup-code').value.trim();
+      if (!code) return;
+      await renderReaderLookup(code);
+    });
+  }
+  if (el('reader-lookup-code').value.trim()) {
+    await renderReaderLookup(el('reader-lookup-code').value.trim());
+  }
+}
+
+async function renderReaderLookup(code) {
+  const result = el('reader-lookup-result');
+  result.hidden = false;
+  result.replaceChildren(text('p', 'Đang tải...'));
+  try {
+    const data = await api('/readers/' + encodeURIComponent(code));
+    result.replaceChildren();
+    const card = document.createElement('section');
+    card.className = 'panel';
+    card.append(text('h2', data.tenTrenThe + ' · ' + data.maDG));
+    const meta = document.createElement('p');
+    meta.textContent = 'Trạng thái: ' + (labels[data.trangThaiThe] || data.trangThaiThe) + (data.lyDoKhoa ? ' · Lý do: ' + data.lyDoKhoa : '');
+    card.append(meta);
+    const actions = document.createElement('div');
+    actions.className = 'reader-loan-actions';
+    if (data.trangThaiThe === 'KHOA') {
+      actions.append(button('Mở khoá', async () => {
+        await api('/readers/' + encodeURIComponent(code) + '/status', 'PUT', { trangThaiThe: 'HOAT_DONG' });
+        popup('Đã mở khoá thẻ.');
+        await renderReaderLookup(code);
+      }));
+    } else {
+      actions.append(button('Khoá thẻ', async () => {
+        const reason = prompt('Lý do khoá:');
+        if (!reason) return;
+        await api('/readers/' + encodeURIComponent(code) + '/status', 'PUT', { trangThaiThe: 'KHOA', lyDoKhoa: reason });
+        popup('Đã khoá thẻ.');
+        await renderReaderLookup(code);
+      }));
+    }
+    card.append(actions);
+    if (data.loans && data.loans.length) {
+      const table = document.createElement('table');
+      const thead = document.createElement('thead');
+      const headRow = document.createElement('tr');
+      for (const h of ['Mã phiếu','Ngày mượn','Hạn trả','Trạng thái']) {
+        const th = document.createElement('th'); th.textContent = h; headRow.append(th);
+      }
+      thead.append(headRow);
+      table.append(thead);
+      const tbody = document.createElement('tbody');
+      for (const l of data.loans) {
+        const row = document.createElement('tr');
+        row.append(text('td', 'PM' + l.maPhieu), text('td', date(String(l.ngayMuon).slice(0,10))), text('td', date(String(l.ngayHenTra).slice(0,10))), text('td', l.trangThai));
+        tbody.append(row);
+      }
+      table.append(tbody);
+      card.append(table);
+    } else {
+      card.append(text('p', 'Chưa có phiếu mượn.'));
+    }
+    result.append(card);
+  } catch (e) {
+    result.replaceChildren(text('p', (e && e.message) || 'Không tìm thấy thẻ.'));
+  }
+}
+
 export async function verifyReaderCard() {
   const version = ++state.cardVersion;
   const data = await api('/readers/' + encodeURIComponent(el('card-code').value.trim()));
@@ -250,4 +424,51 @@ export async function verifyReaderCard() {
   state.card = data;
   el('card-result').replaceChildren(text('strong', data.tenTrenThe + ' · '), badge(data.trangThaiThe));
   renderBasket();
+}
+
+export async function scanBarcode(inputId) {
+  const input = el(inputId);
+  const dialog = el('scan-dialog');
+  const video = el('scan-video');
+  const status = el('scan-status');
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+    const manual = prompt('Nhập mã (trình duyệt không hỗ trợ quét):');
+    if (manual) input.value = manual;
+    return;
+  }
+  dialog.showModal();
+  status.textContent = 'Đang mở camera...';
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  } catch (error) {
+    status.textContent = 'Không mở được camera: ' + error.message;
+    return;
+  }
+  video.srcObject = stream;
+  await video.play();
+  status.textContent = 'Đưa mã vào khung hình.';
+  const detector = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8'] });
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    stream.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
+    dialog.close();
+  };
+  el('scan-stop').onclick = stop;
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      const codes = await detector.detect(video);
+      if (codes.length) {
+        input.value = codes[0].rawValue;
+        popup('Đã quét: ' + codes[0].rawValue);
+        stop();
+        return;
+      }
+    } catch (error) {}
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }

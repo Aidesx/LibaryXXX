@@ -54,7 +54,15 @@ export function action(fn) {
     try {
       await fn();
     } catch (error) {
-      notice(error.message, true);
+      if (error?.status === 403) {
+        document.dispatchEvent(new CustomEvent('app:error', { detail: { status: 403, message: error.message } }));
+      } else if (error?.status === 404) {
+        document.dispatchEvent(new CustomEvent('app:error', { detail: { status: 404, message: error.message } }));
+      } else if (error?.status >= 500) {
+        document.dispatchEvent(new CustomEvent('app:error', { detail: { status: error.status, message: error.message } }));
+      } else {
+        notice(error.message, true);
+      }
     } finally {
       if (control) delete control.dataset.busy;
     }

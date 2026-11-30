@@ -6,13 +6,23 @@ import { hashPassword } from '../server/modules/auth/index.js';
 export async function setup(pool, password, adminPassword = password) {
   if (!password || password.length < 8) throw new Error('Đặt DEMO_PASSWORD tối thiểu 8 ký tự trong .env');
   if (!adminPassword || adminPassword.length < 8) throw new Error('Đặt ADMIN_PASSWORD tối thiểu 8 ký tự trong .env');
-  for (const file of ['05_schema.sql','06_sessions.sql','07_reader_portal.sql','08_outbox.sql','09_profile.sql','10_metadata_detail.sql','11_copies.sql','12_loan_lifecycle.sql','13_book_detail.sql']) {
+  for (const file of ['05_schema.sql','06_sessions.sql','07_reader_portal.sql','08_outbox.sql','09_profile.sql','10_metadata_detail.sql','11_copies.sql','12_loan_lifecycle.sql','13_book_detail.sql','14_renewal.sql','15_fines.sql','16_config.sql','17_lost_overdue.sql','18_email.sql','19_audit.sql','20_stock_check.sql','21_news.sql','22_reservation_expiry.sql','23_social.sql','24_metadata_detail2.sql','25_lock_reason.sql','26_review_moderation.sql','27_auth_code_rules.sql']) {
     const source = await readFile(new URL(file,import.meta.url),'utf8');
     for (const sql of source.replace(/^--.*$/gm,'').split(';').map(s => s.trim()).filter(Boolean)) {
-      try {
-        await pool.query(sql.replace(/^CREATE TABLE (?!IF NOT EXISTS)/i,'CREATE TABLE IF NOT EXISTS '));
-      } catch (error) {
-        if (!['ER_DUP_FIELDNAME','ER_DUP_KEYNAME','ER_CANT_CREATE_TABLE','ER_FK_DUP_NAME'].includes(error?.code) && ![1060,1061,1005,1826].includes(error?.errno)) throw error;
+      const stmt = sql.replace(/^CREATE TABLE (?!IF NOT EXISTS)/i,'CREATE TABLE IF NOT EXISTS ');
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+          await pool.query(stmt);
+          break;
+        } catch (error) {
+          if (error?.code === 'ER_LOCK_DEADLOCK' || error?.errno === 1213) {
+            await new Promise(r => setTimeout(r, 50 * (attempt + 1)));
+            if (attempt === 4) throw error;
+            continue;
+          }
+          if (!['ER_DUP_FIELDNAME','ER_DUP_KEYNAME','ER_CANT_CREATE_TABLE','ER_FK_DUP_NAME'].includes(error?.code) && ![1060,1061,1005,1826].includes(error?.errno)) throw error;
+          break;
+        }
       }
     }
   }

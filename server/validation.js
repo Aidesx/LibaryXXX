@@ -80,3 +80,10 @@ export function staffUsername(value) {
   }
   return value.trim();
 }
+
+export function safeImageUrl(value, max = 255) {
+  if (value == null || value === '') return null;
+  const v = text(value, 'đường dẫn ảnh', max);
+  if (v.startsWith('/uploads/')) return v;
+  throw new HttpError(400, 'Chỉ cho phép ảnh đã tải lên từ máy người dùng.');
+}

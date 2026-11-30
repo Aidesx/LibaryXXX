@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { config } from '../../config.js';
 import { recordEvent } from '../../shared/events/outbox.js';
 import { addDays, transaction } from '../../db/index.js';
+import { getSystemConfig } from '../../shared/config/system.js';
 import { HttpError } from '../../errors.js';
 import { bookCodes, code, positiveId, uuid } from '../../validation.js';
 import { reader } from '../readers/index.js';
@@ -22,8 +23,9 @@ const header = `SELECT p.maPhieu,p.maDG,d.tenTrenThe,p.ngayMuon,p.ngayHenTra,p.m
   FROM PhieuMuon p JOIN DocGia d USING(maDG) JOIN NguoiDung n ON n.maND=p.maThuThuLap
   JOIN ChiTietPhieuMuon c USING(maPhieu)`;
 
-export function rules(day) {
-  return { ngayMuon: day, ngayHenTra: addDays(day, period), mucPhatNgay: rate };
+export async function rules(pool, day) {
+  const cfg = await getSystemConfig(pool);
+  return { ngayMuon: day, ngayHenTra: addDays(day, cfg.loanDays), mucPhatNgay: cfg.dailyFine };
 }
 
 export async function list(db, day, query, status) {
@@ -81,6 +83,7 @@ export async function createLoan(pool, who, input, day) {
 }
 
 async function createLoanInTransaction(db, who, input, day, pending = false) {
+  const cfg = await getSystemConfig(db);
   const ids = bookCodes(input.sach);
   const card = code(input.maDG, 'thẻ');
   const key = uuid(input.maYeuCau);
@@ -88,9 +91,32 @@ async function createLoanInTransaction(db, who, input, day, pending = false) {
   const previous = await replay(db, key, who, card, ids);
   if (previous) return previous;
   if (owner.trangThaiThe !== 'HOAT_DONG') throw new HttpError(409, 'Thẻ độc giả đã khóa.');
+  // T4: không cho mượn nếu trong 3 tháng gần nhất còn sách chưa trả
+  const [[unreturned]] = await db.execute(
+    `SELECT COUNT(*) AS total
+     FROM PhieuMuon p JOIN ChiTietPhieuMuon c USING(maPhieu)
+     WHERE p.maDG=? AND c.ngayTra IS NULL
+       AND p.ngayMuon >= DATE_SUB(?, INTERVAL 3 MONTH)
+       AND p.ngayHenTra < ?`,
+    [card, day, day]
+  );
+  if (Number(unreturned.total) > 0) {
+    throw new HttpError(422, 'Độc giả còn sách chưa trả (quá hạn) trong 3 tháng gần nhất, không thể mượn thêm.');
+  }
+  // T4: tối đa 2 quyển đang mượn/chờ xử lý
+  const [[openBooks]] = await db.execute(
+    `SELECT COUNT(*) AS total
+     FROM PhieuMuon p JOIN ChiTietPhieuMuon c USING(maPhieu)
+     WHERE p.maDG=? AND p.trangThaiPhieu IN ('CHO_DUYET','DA_DUYET','DANG_MUON','QUA_HAN')
+       AND c.ngayTra IS NULL`,
+    [card]
+  );
+  if (Number(openBooks.total) + ids.length > 2) {
+    throw new HttpError(422, 'Vượt quá số sách mượn tối đa (2 quyển).');
+  }
   const [result] = await db.execute(
     'INSERT INTO PhieuMuon(maDG,maThuThuLap,maYeuCau,ngayMuon,ngayHenTra,mucPhatNgay,trangThaiPhieu) VALUES (?,?,?,?,?,?,?)',
-    [card, who, key, day, addDays(day, period), rate, pending ? 'CHO_DUYET' : 'DANG_MUON']
+    [card, who, key, day, addDays(day, cfg.loanDays), cfg.dailyFine, pending ? 'CHO_DUYET' : 'DANG_MUON']
   );
   for (const id of ids) {
     if (!pending) {
@@ -174,6 +200,44 @@ export async function handoverLoan(pool, who, id, day) {
   });
 }
 
+export async function renewLoan(pool, who, id, day, ownerUserId = null) {
+  return transaction(pool, async db => {
+    const [[loan]] = await db.execute('SELECT maDG,ngayHenTra,soLanGiaHan,trangThaiPhieu FROM PhieuMuon WHERE maPhieu=? FOR UPDATE', [id]);
+    if (!loan) throw new HttpError(404, 'Không tìm thấy phiếu mượn.');
+    if (ownerUserId != null) {
+      const [[owner]] = await db.execute('SELECT maND,trangThaiThe FROM DocGia WHERE maDG=?', [loan.maDG]);
+      if (!owner || Number(owner.maND) !== Number(ownerUserId)) throw new HttpError(403, 'Phiếu này không thuộc bạn.');
+      if (owner.trangThaiThe !== 'HOAT_DONG') throw new HttpError(403, 'Thẻ độc giả đang bị khóa.');
+    }
+    if (loan.trangThaiPhieu !== 'DANG_MUON') throw new HttpError(409, 'Chỉ gia hạn phiếu đang mượn.');
+    if (day > loan.ngayHenTra) throw new HttpError(409, 'Phiếu đã quá hạn, không thể gia hạn.');
+    const cfg = await getSystemConfig(pool);
+    if (loan.soLanGiaHan >= cfg.maxRenewals) throw new HttpError(409, 'Đã hết lượt gia hạn.');
+    const [items] = await db.execute('SELECT maSach FROM ChiTietPhieuMuon WHERE maPhieu=?', [id]);
+    for (const row of items) {
+      const [[r]] = await db.execute("SELECT COUNT(*) AS total FROM YeuCauGiuSach WHERE maSach=? AND trangThai IN ('CHO_SACH','SAN_SANG')", [row.maSach]);
+      if (Number(r.total) > 0) throw new HttpError(409, 'Có người đặt trước sách này, không thể gia hạn.');
+    }
+    const newDue = addDays(loan.ngayHenTra, cfg.loanDays);
+    await db.execute('UPDATE PhieuMuon SET ngayHenTra=?,soLanGiaHan=soLanGiaHan+1 WHERE maPhieu=?', [newDue, id]);
+    await recordEvent(db, { type: 'LoanRenewed', aggregateType: 'Loan', aggregateId: id, payload: { maPhieu: String(id), newDue } });
+    return { maPhieu: String(id), ngayHenTra: newDue, soLanGiaHan: loan.soLanGiaHan + 1 };
+  });
+}
+
+export async function cancelLoanByReader(pool, userId, id) {
+  return transaction(pool, async db => {
+    const [[loan]] = await db.execute('SELECT maDG,trangThaiPhieu FROM PhieuMuon WHERE maPhieu=? FOR UPDATE', [id]);
+    if (!loan) throw new HttpError(404, 'Không tìm thấy phiếu mượn.');
+    const [[owner]] = await db.execute('SELECT maND FROM DocGia WHERE maDG=?', [loan.maDG]);
+    if (!owner || Number(owner.maND) !== Number(userId)) throw new HttpError(403, 'Phiếu này không thuộc bạn.');
+    if (loan.trangThaiPhieu !== 'CHO_DUYET') throw new HttpError(409, 'Chỉ hủy phiếu chờ duyệt.');
+    await db.execute('UPDATE PhieuMuon SET trangThaiPhieu=? WHERE maPhieu=?', ['DA_HUY', id]);
+    await recordEvent(db, { type: 'LoanCancelledByReader', aggregateType: 'Loan', aggregateId: id, payload: { maPhieu: String(id) } });
+    return { maPhieu: String(id), trangThaiPhieu: 'DA_HUY' };
+  });
+}
+
 export async function createLoanFromHold(pool, who, holdId, day) {
   const id = positiveId(holdId, 'yêu cầu giữ sách');
   return transaction(pool, async db => {
@@ -209,11 +273,149 @@ export async function createLoanFromHold(pool, who, holdId, day) {
   });
 }
 
+export async function listFines(pool) {
+  const [loans] = await pool.execute('SELECT p.maPhieu,d.tenTrenThe FROM PhieuMuon p JOIN DocGia d USING(maDG)');
+  const result = [];
+  for (const loan of loans) {
+    const [items] = await pool.execute(
+      `SELECT c.ngayTra, GREATEST(0,DATEDIFF(COALESCE(c.ngayTra,CURDATE()),p.ngayHenTra)) AS soNgayTre, p.mucPhatNgay
+       FROM ChiTietPhieuMuon c JOIN PhieuMuon p USING(maPhieu) WHERE c.maPhieu=?`,
+      [loan.maPhieu]
+    );
+    const tongPhat = items.reduce((sum, i) => sum + (i.ngayTra ? Number(i.soNgayTre) * Number(i.mucPhatNgay) : 0), 0);
+    if (tongPhat <= 0) continue;
+    const [payments] = await pool.execute('SELECT COALESCE(SUM(soTien),0) AS total FROM ThanhToanPhat WHERE maPhieu=?', [loan.maPhieu]);
+    const daThanhToan = Number(payments[0].total);
+    result.push({ maPhieu: loan.maPhieu, tenTrenThe: loan.tenTrenThe, tongPhat, daThanhToan, conLai: tongPhat - daThanhToan });
+  }
+  return result;
+}
+
+export async function payFine(pool, who, id, amount, day, ownerUserId = null) {
+  const value = Number(amount);
+  await transaction(pool, async db => {
+    const [[loan]] = await db.execute('SELECT maDG,ngayHenTra,mucPhatNgay FROM PhieuMuon WHERE maPhieu=? FOR UPDATE', [id]);
+    if (!loan) throw new HttpError(404, 'Không tìm thấy phiếu mượn.');
+    if (ownerUserId != null) {
+      const [[owner]] = await db.execute('SELECT maND FROM DocGia WHERE maDG=?', [loan.maDG]);
+      if (!owner || Number(owner.maND) !== Number(ownerUserId)) throw new HttpError(403, 'Phiếu này không thuộc bạn.');
+    }
+    if (!Number.isSafeInteger(value) || value <= 0) throw new HttpError(400, 'Số tiền không hợp lệ.');
+    const [items] = await db.execute(
+      'SELECT GREATEST(0,DATEDIFF(COALESCE(ngayTra,?),?)) AS soNgayTre, ngayTra FROM ChiTietPhieuMuon WHERE maPhieu=?',
+      [day, loan.ngayHenTra, id]
+    );
+    const tongPhat = items.reduce((sum, i) => sum + (i.ngayTra ? Number(i.soNgayTre) * Number(loan.mucPhatNgay) : 0), 0);
+    const [[paidRow]] = await db.execute('SELECT COALESCE(SUM(soTien),0) AS daThanhToan FROM ThanhToanPhat WHERE maPhieu=? FOR UPDATE', [id]);
+    const daThanhToan = Number(paidRow.daThanhToan || 0);
+    const conLai = tongPhat - daThanhToan;
+    if (conLai <= 0) throw new HttpError(409, 'Khoản phạt này đã được thanh toán.');
+    if (value > conLai) throw new HttpError(409, `Số tiền vượt quá khoản còn lại (${conLai}).`);
+    await db.execute('INSERT INTO ThanhToanPhat(maPhieu,soTien,ngayThanhToan,maThuThuNhan) VALUES (?,?,?,?)', [id, value, day, who]);
+  });
+  return { maPhieu: String(id), soTien: value };
+}
+
+export async function reportLost(pool, who, id, input, day, ownerUserId = null) {
+  return transaction(pool, async db => {
+    const [[loan]] = await db.execute('SELECT maDG,trangThaiPhieu FROM PhieuMuon WHERE maPhieu=? FOR UPDATE', [id]);
+    if (!loan) throw new HttpError(404, 'Không tìm thấy phiếu mượn.');
+    if (ownerUserId != null) {
+      const [[owner]] = await db.execute('SELECT maND FROM DocGia WHERE maDG=?', [loan.maDG]);
+      if (!owner || Number(owner.maND) !== Number(ownerUserId)) throw new HttpError(403, 'Phiếu này không thuộc bạn.');
+    }
+    const bookId = code(input?.maSach, 'sách');
+    const [[item]] = await db.execute('SELECT maBanSao,tinhTrangSach FROM ChiTietPhieuMuon WHERE maPhieu=? AND maSach=?', [id, bookId]);
+    if (!item) throw new HttpError(404, 'Sách không thuộc phiếu này.');
+    const type = input?.loai === 'HONG' ? 'HONG' : 'MAT';
+    const condition = type === 'HONG' ? 'HU_HONG' : 'MAT';
+    const compensation = Number(input?.tienDenBu ?? 0);
+    if (!Number.isFinite(compensation) || compensation < 0) throw new HttpError(400, 'Tiền đền bù không hợp lệ.');
+    if (item.maBanSao) {
+      await db.execute('UPDATE BanSao SET tinhTrang=?,trangThai=? WHERE maBanSao=?', [condition, 'THANH_LY', item.maBanSao]);
+    }
+    await db.execute("UPDATE ChiTietPhieuMuon SET tinhTrangSach=? WHERE maPhieu=? AND maSach=?", [type, id, bookId]);
+    await db.execute(
+      'INSERT INTO BaoCaoMatHong(maPhieu,maSach,maBanSao,loai,moTa,tienDenBu,ngayBaoCao,maThuThu) VALUES (?,?,?,?,?,?,?,?)',
+      [id, bookId, item.maBanSao, type, input?.moTa || null, compensation, day, who]
+    );
+    await db.execute("UPDATE DocGia SET trangThaiThe='KHOA' WHERE maDG=?", [loan.maDG]);
+    const [remaining] = await db.execute("SELECT COUNT(*) AS total FROM ChiTietPhieuMuon WHERE maPhieu=? AND tinhTrangSach='DANG_MUON'", [id]);
+    const [lost] = await db.execute("SELECT COUNT(*) AS total FROM ChiTietPhieuMuon WHERE maPhieu=? AND tinhTrangSach IN ('MAT','HONG')", [id]);
+    if (Number(remaining[0].total) === 0 && Number(lost[0].total) > 0) {
+      await db.execute("UPDATE PhieuMuon SET trangThaiPhieu='MAT_SACH',tienDenBu=? WHERE maPhieu=?", [compensation, id]);
+    }
+    await recordEvent(db, { type: 'BookLostReported', aggregateType: 'Loan', aggregateId: id, payload: { maPhieu: String(id), maSach: bookId, loai: type } });
+    return { maPhieu: String(id), maSach: bookId, loai: type, tienDenBu: compensation };
+  });
+}
+
+export async function lockOverdueReaders(pool, day) {
+  return transaction(pool, async db => {
+    const [rows] = await db.execute(
+      "SELECT DISTINCT p.maDG FROM PhieuMuon p JOIN ChiTietPhieuMuon c USING(maPhieu) WHERE p.trangThaiPhieu='DANG_MUON' AND p.ngayHenTra < ? AND c.ngayTra IS NULL",
+      [day]
+    );
+    for (const row of rows) {
+      await db.execute("UPDATE DocGia SET trangThaiThe='KHOA' WHERE maDG=?", [row.maDG]);
+    }
+    await db.execute("UPDATE PhieuMuon SET trangThaiPhieu='QUA_HAN' WHERE trangThaiPhieu='DANG_MUON' AND ngayHenTra < ?", [day]);
+    await recordEvent(db, { type: 'OverdueLocked', aggregateType: 'Loan', aggregateId: 0, payload: { day, count: rows.length } });
+    return { locked: rows.length };
+  });
+}
+
+export async function verifyLostReport(pool, who, id, input, day) {
+  return transaction(pool, async db => {
+    const [[loan]] = await db.execute('SELECT maDG,trangThaiPhieu FROM PhieuMuon WHERE maPhieu=? FOR UPDATE', [id]);
+    if (!loan) throw new HttpError(404, 'Không tìm thấy phiếu mượn.');
+    const bookId = code(input?.maSach, 'sách');
+    const [[report]] = await db.execute(
+      "SELECT maBaoCao,maBanSao,loai FROM BaoCaoMatHong WHERE maPhieu=? AND maSach=? AND trangThai='CHO_XAC_MINH' ORDER BY maBaoCao DESC LIMIT 1 FOR UPDATE",
+      [id, bookId]
+    );
+    if (!report) throw new HttpError(404, 'Không tìm thấy báo cáo chờ xác minh.');
+    const type = report.loai;
+    const condition = type === 'HONG' ? 'HU_HONG' : 'MAT';
+    const compensation = Number(input?.tienDenBu ?? 0);
+    if (!Number.isFinite(compensation) || compensation < 0) throw new HttpError(400, 'Tiền đền bù không hợp lệ.');
+    if (report.maBanSao) {
+      await db.execute('UPDATE BanSao SET tinhTrang=?,trangThai=? WHERE maBanSao=?', [condition, 'THANH_LY', report.maBanSao]);
+    }
+    await db.execute("UPDATE ChiTietPhieuMuon SET tinhTrangSach=? WHERE maPhieu=? AND maSach=?", [type, id, bookId]);
+    await db.execute("UPDATE DocGia SET trangThaiThe='KHOA' WHERE maDG=?", [loan.maDG]);
+    await db.execute(
+      "UPDATE BaoCaoMatHong SET trangThai='DA_XAC_MINH',tienDenBu=?,maThuThu=?,ngayXacMinh=? WHERE maBaoCao=?",
+      [compensation, who, day, report.maBaoCao]
+    );
+    const [remaining] = await db.execute("SELECT COUNT(*) AS total FROM ChiTietPhieuMuon WHERE maPhieu=? AND tinhTrangSach='DANG_MUON'", [id]);
+    const [lost] = await db.execute("SELECT COUNT(*) AS total FROM ChiTietPhieuMuon WHERE maPhieu=? AND tinhTrangSach IN ('MAT','HONG')", [id]);
+    if (Number(remaining[0].total) === 0 && Number(lost[0].total) > 0) {
+      await db.execute("UPDATE PhieuMuon SET trangThaiPhieu='MAT_SACH',tienDenBu=? WHERE maPhieu=?", [compensation, id]);
+    }
+    await recordEvent(db, { type: 'LostReportVerified', aggregateType: 'Loan', aggregateId: id, payload: { maPhieu: String(id), maSach: bookId, loai: type } });
+    return { maPhieu: String(id), maSach: bookId, loai: type, tienDenBu: compensation, trangThai: 'DA_XAC_MINH' };
+  });
+}
+
+export async function resolveLost(pool, who, id, amount) {
+  return transaction(pool, async db => {
+    const [[loan]] = await db.execute('SELECT maDG FROM PhieuMuon WHERE maPhieu=? FOR UPDATE', [id]);
+    if (!loan) throw new HttpError(404, 'Không tìm thấy phiếu mượn.');
+    const value = Number(amount || 0);
+    if (!Number.isSafeInteger(value) || value < 0) throw new HttpError(400, 'Tiền đền bù không hợp lệ.');
+    await db.execute('UPDATE BaoCaoMatHong SET tienDenBu=? WHERE maPhieu=?', [value, id]);
+    await db.execute("UPDATE DocGia SET trangThaiThe='HOAT_DONG' WHERE maDG=?", [loan.maDG]);
+    await recordEvent(db, { type: 'LostResolved', aggregateType: 'Loan', aggregateId: id, payload: { maPhieu: String(id), tienDenBu: value } });
+    return { maPhieu: String(id), tienDenBu: value };
+  });
+}
+
 export async function returnBooks(pool, who, id, selected, day) {
-  const ids = bookCodes(selected);
   return transaction(pool, async db => {
     const [[loan]] = await db.execute('SELECT ngayMuon FROM PhieuMuon WHERE maPhieu=? FOR UPDATE', [id]);
     if (!loan) throw new HttpError(404, 'Không tìm thấy phiếu mượn.');
+    const ids = bookCodes(selected);
     if (day < loan.ngayMuon) throw new HttpError(409, 'Ngày trả phải từ ngày mượn trở đi.');
     for (const book of ids) {
       const [[detail]] = await db.execute(
@@ -221,11 +423,11 @@ export async function returnBooks(pool, who, id, selected, day) {
         [id, book]
       );
       const [changed] = await db.execute(
-        'UPDATE ChiTietPhieuMuon SET ngayTra=?,maThuThuNhan=? WHERE maPhieu=? AND maSach=? AND ngayTra IS NULL',
-        [day, who, id, book]
+        'UPDATE ChiTietPhieuMuon SET ngayTra=?,maThuThuNhan=?,tinhTrangSach=? WHERE maPhieu=? AND maSach=? AND ngayTra IS NULL',
+        [day, who, 'DA_TRA', id, book]
       );
       if (!changed.affectedRows) throw new HttpError(409, 'Sách ' + book + ' đã trả hoặc không thuộc phiếu.');
-      await restoreCopy(db, book, detail?.maBanSao);
+      await restoreCopy(db, book, detail?.maBanSao, day);
       await recordEvent(db, {
         type: 'BookAvailabilityChanged',
         aggregateType: 'Book',

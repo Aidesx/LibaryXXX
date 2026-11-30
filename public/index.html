@@ -10,6 +10,7 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+<div id="maintenance-banner" class="notice danger" hidden style="position:fixed;top:0;left:0;right:0;z-index:9999;text-align:center;">Hệ thống đang bảo trì. Vui lòng thử lại sau.</div>
   <a class="skip-link" href="#main">Bỏ qua điều hướng</a>
   <header class="topbar">
     <a id="brand-home" class="brand" href="#main" aria-label="Thư viện — về trang chính">
@@ -21,6 +22,7 @@
     <nav id="public-nav" class="public-nav" aria-label="Điều hướng giới thiệu">
       <a href="#landing">Trang chủ</a>
       <button id="open-catalog" class="quiet" type="button">Danh mục sách</button>
+      <button id="open-info" class="quiet" type="button">Thông tin</button>
       <button id="admin-login-open" class="quiet" type="button">Quản trị</button>
       <button id="enter-system" class="primary" type="button">Đăng nhập</button>
     </nav>
@@ -28,13 +30,19 @@
       <button type="button" data-reader-view="home" aria-current="page">Tài khoản</button>
       <button type="button" data-reader-view="catalog">Tra cứu sách</button>
       <button type="button" data-reader-view="loans">Mượn–trả</button>
+      <button type="button" data-reader-view="history">Lịch sử mượn</button>
       <button type="button" data-reader-view="holds">Giữ sách</button>
+      <button type="button" data-reader-view="favorites">Yêu thích</button>
+      <button type="button" data-reader-view="reviews">Đánh giá của tôi</button>
+      <button type="button" data-reader-view="suggest">Đề xuất mua</button>
+      <button type="button" data-reader-view="fines">Tiền phạt</button>
       <button type="button" data-reader-view="notifications">Thông báo</button>
     </nav>
     <div id="staff" class="staff" hidden>
       <span id="staff-role" class="staff-label"></span>
       <strong id="staff-name"></strong>
       <span class="staff-divider" aria-hidden="true"></span>
+      <button id="change-password" class="quiet" type="button">Đổi mật khẩu</button>
       <button id="logout" class="quiet" type="button">Đăng xuất</button>
     </div>
   </header>
@@ -58,27 +66,53 @@
           <button id="open-catalog-hero" class="text-link-button" type="button">Xem toàn bộ danh mục <span aria-hidden="true">→</span></button>
         </div>
       </div>
+      <section class="landing-section">
+        <h2>Sách mới</h2>
+        <ul id="new-books" class="catalog-results"></ul>
+      </section>
+      <section class="landing-section">
+        <h2>Sách mượn nhiều</h2>
+        <ul id="popular-books" class="catalog-results"></ul>
+      </section>
       <footer class="landing-footer">Thư viện · Không gian dành cho những người yêu đọc sách</footer>
+    </section>
+    <section id="info-page" class="catalog-page" hidden aria-labelledby="info-title">
+      <div class="catalog-heading"><div><h1 id="info-title">Thông tin thư viện</h1><p>Tin tức, nội quy, giờ mở cửa, FAQ và liên hệ.</p></div><div class="catalog-actions"><button id="info-home" class="quiet" type="button">Về trang giới thiệu</button></div></div>
+      <div id="info-content" class="panel"></div>
     </section>
 
     <section id="catalog-page" class="catalog-page" hidden aria-labelledby="catalog-title">
       <div class="catalog-heading"><div><h1 id="catalog-title">Danh mục sách</h1><p>Tìm theo tên sách, tác giả, thể loại hoặc mã sách. Số lượng hiển thị là số bản có thể mượn ngay.</p></div><div id="catalog-guest-actions" class="catalog-actions"><button id="catalog-home" class="quiet" type="button">Về trang giới thiệu</button><button id="catalog-sign-in" class="secondary" type="button">Đăng nhập / Đăng ký</button></div></div>
-      <search class="catalog-search">
-        <form id="catalog-search-form" aria-label="Tìm sách">
-          <label for="catalog-query">Tìm trong danh mục</label>
-          <div class="catalog-search-controls"><input id="catalog-query" name="q" type="search" placeholder="Ví dụ: Dế Mèn, Tô Hoài, S01" autocomplete="off"><label class="category-field" for="catalog-category">Thể loại<select id="catalog-category" name="category"><option value="">Tất cả thể loại</option></select></label><button class="primary" type="submit">Tìm sách</button></div>
-        </form>
-      </search>
-      <p id="catalog-count" class="catalog-count" role="status" aria-live="polite"></p>
-      <ul id="catalog-results" class="catalog-results" aria-label="Kết quả tìm sách"></ul>
-      <p id="catalog-empty" class="empty-state" hidden><strong>Không tìm thấy đầu sách phù hợp</strong><span>Thử từ khóa khác hoặc chọn lại thể loại.</span></p>
+      <div class="catalog-layout">
+        <aside class="catalog-sidebar">
+          <search class="catalog-search">
+            <form id="catalog-search-form" aria-label="Tìm sách">
+              <label for="catalog-query">Từ khóa</label>
+              <input id="catalog-query" name="q" type="search" placeholder="Tên sách, tác giả, mã sách" autocomplete="off">
+              <label for="catalog-category">Thể loại<select id="catalog-category" name="category"><option value="">Tất cả thể loại</option></select></label>
+              <label for="catalog-author">Tác giả<input id="catalog-author" name="author" list="catalog-authors" placeholder="Tất cả"></label>
+              <label for="catalog-publisher">NXB<input id="catalog-publisher" name="publisher" list="catalog-publishers" placeholder="Tất cả"></label>
+              <label for="catalog-year">Năm<input id="catalog-year" name="year" type="number" min="1000" max="9999" placeholder="Tất cả"></label>
+              <label for="catalog-status">Tình trạng<select id="catalog-status" name="status"><option value="">Tất cả</option><option value="available">Còn sách</option><option value="out">Hết sách</option></select></label>
+              <button class="primary" type="submit">Tìm sách</button>
+            </form>
+          </search>
+        </aside>
+        <div class="catalog-main">
+          <p id="catalog-count" class="catalog-count" role="status" aria-live="polite"></p>
+          <ul id="catalog-results" class="catalog-results" aria-label="Kết quả tìm sách"></ul>
+          <p id="catalog-empty" class="empty-state" hidden><strong>Không tìm thấy đầu sách phù hợp</strong><span>Thử từ khóa khác hoặc chọn lại bộ lọc.</span></p>
+        </div>
+      </div>
     </section>
 
     <section id="book-detail-page" class="book-detail-page" hidden aria-labelledby="book-detail-title">
       <button id="catalog-back" class="back" type="button">← Quay lại danh mục</button>
       <article class="book-detail panel">
         <div class="book-detail-mark" aria-hidden="true"><svg class="icon"><use href="/icons.svg#cil-book"></use></svg></div>
-        <div class="book-detail-copy"><p id="book-detail-category" class="breadcrumb"></p><h1 id="book-detail-title"></h1><p id="book-detail-author" class="book-author"></p>
+        <div class="book-detail-copy" id="book-detail-copy"><img id="book-detail-cover" alt="Bìa sách" hidden src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+           <p id="book-detail-category" class="breadcrumb"></p><h1 id="book-detail-title"></h1><p id="book-detail-author" class="book-author"></p>
+           <p id="book-detail-description" class="book-description"></p>
           <dl id="book-detail-meta" class="book-meta"></dl><p id="book-detail-stock" class="book-stock"></p>
           <button id="request-hold" class="primary" type="button">Giữ sách</button>
           <p class="form-help">Khi sách sẵn sàng, sẽ xuất hiện trong mục Giữ sách. Thủ thư lập phiếu khi bạn nhận sách tại quầy.</p>
@@ -96,13 +130,14 @@
           <p>Độc giả theo dõi sách; thủ thư xử lý mượn–trả; Admin quản lý hệ thống.</p>
         </div>
         <form id="login-form" class="login-form">
-          <label for="username">Tên đăng nhập</label>
+          <label for="username">Email hoặc tên đăng nhập</label>
           <input id="username" name="username" autocomplete="username" required>
           <label for="password">Mật khẩu</label>
           <input id="password" name="password" type="password" autocomplete="current-password" required>
           <button class="primary login-submit" type="submit">Đăng nhập</button>
         </form>
         <p class="account-switch">Chưa có tài khoản độc giả? <button id="register-open" type="button" class="inline-button">Đăng ký</button></p>
+        <p class="account-switch"><button id="forgot-password-open" type="button" class="inline-button">Quên mật khẩu</button></p>
       </div>
       <p class="login-note">Hệ thống quản lý lưu thông thư viện</p>
     </section>
@@ -113,10 +148,11 @@
         <div class="login-intro"><span class="login-mark" aria-hidden="true"><svg class="icon"><use href="/icons.svg#cil-user"></use></svg></span><h1 id="register-title">Tạo tài khoản độc giả</h1><p>Tài khoản sẽ có một mã thẻ thư viện để theo dõi mượn–trả.</p></div>
         <form id="register-form" class="login-form" aria-labelledby="register-title">
           <label for="register-name">Họ và tên</label><input id="register-name" name="hoTen" autocomplete="name" maxlength="120" required>
+           <label for="register-email">Email</label><input id="register-email" name="email" type="email" autocomplete="email" maxlength="255" required>
           <label for="register-username">Tên đăng nhập</label><input id="register-username" name="tenDangNhap" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="64" required>
-          <label for="register-password">Mật khẩu</label><input id="register-password" name="matKhau" type="password" autocomplete="new-password" minlength="8" maxlength="256" aria-describedby="register-password-help" required>
-          <small id="register-password-help" class="form-help">Dùng ít nhất 8 ký tự. Trình duyệt có thể đề xuất và lưu mật khẩu.</small>
-          <button class="primary login-submit" type="submit">Tạo tài khoản</button>
+          <label for="register-password">Mật khẩu</label><input id="register-password" name="matKhau" type="password" autocomplete="new-password" minlength="8" maxlength="256" required>
+          <label for="register-password2">Nhập lại mật khẩu</label><input id="register-password2" name="matKhau2" type="password" autocomplete="new-password" minlength="8" maxlength="256" required>
+          <button class="primary login-submit" type="submit">Đăng ký</button>
         </form>
         <p class="account-switch">Đã có tài khoản? <button id="login-open" type="button" class="inline-button">Đăng nhập</button></p>
       </div>
@@ -129,11 +165,15 @@
           <img id="reader-avatar" alt="Ảnh đại diện" hidden>
           <div><span>Mã thẻ thư viện</span><strong id="reader-card-code">—</strong></div>
           <div><span>Trạng thái thẻ</span><strong id="reader-card-status">—</strong></div>
+          <div><span>Email</span><strong id="reader-card-email">—</strong></div>
+          <div><span>Tên đăng nhập</span><strong id="reader-card-username">—</strong></div>
           <p id="reader-card-help" class="form-help"></p>
           <button id="reader-edit-profile" class="secondary" type="button">Chỉnh sửa hồ sơ</button>
+          <button id="reader-change-password" class="quiet" type="button">Đổi mật khẩu</button>
           <form id="reader-profile-form" class="admin-form-grid" hidden>
             <label for="reader-profile-name">Tên trên thẻ<input id="reader-profile-name" name="tenTrenThe" maxlength="120" required></label>
-            <label for="reader-profile-avatar">Ảnh đại diện URL<input id="reader-profile-avatar" name="anhDaiDien" type="url" maxlength="255"></label>
+            <label for="reader-profile-avatar-file">Tải ảnh<input id="reader-profile-avatar-file" type="file" accept="image/*"></label>
+<input id="reader-profile-avatar" type="hidden">
             <div class="form-actions"><button class="primary" type="submit">Lưu</button><button type="button" id="reader-profile-cancel">Hủy</button></div>
           </form>
         </div>
@@ -141,7 +181,16 @@
         <section class="reader-next-step"><h2>Tiếp tục tìm sách</h2><p>Tra cứu danh mục để xem số bản có thể mượn và tạo yêu cầu giữ sách.</p><button class="secondary" type="button" data-reader-view="catalog">Mở danh mục sách</button></section>
       </section>
       <section id="reader-loans" class="reader-page" hidden aria-labelledby="reader-loans-title"><div class="reader-heading"><div><h1 id="reader-loans-title">Phiếu mượn của tôi</h1><p class="subtitle">Hạn trả, số cuốn và khoản phạt được tính theo từng cuốn.</p></div></div><div id="reader-loan-list" class="reader-loan-list"></div><p id="reader-loans-empty" class="empty-state" hidden><strong>Chưa có phiếu mượn</strong><span>Sách sẽ xuất hiện tại đây sau khi Thủ thư lập phiếu tại quầy.</span></p></section>
+<section id="reader-history" class="reader-page" hidden aria-labelledby="reader-history-title"><div class="reader-heading"><div><h1 id="reader-history-title">Lịch sử mượn</h1><p class="subtitle">Các phiếu đã đóng, đã huỷ hoặc bị từ chối.</p></div></div><div id="reader-history-list" class="reader-loan-list"></div><p id="reader-history-empty" class="empty-state" hidden><strong>Chưa có lịch sử mượn</strong></p></section>
+      <section id="reader-loan-detail" class="reader-page" hidden aria-labelledby="reader-loan-detail-title"><div class="reader-heading"><div><p class="breadcrumb"><button id="reader-loan-back" type="button" class="quiet">← Danh sách phiếu mượn</button></p><h1 id="reader-loan-detail-title">Chi tiết phiếu mượn</h1></div></div><div id="reader-loan-detail-body"></div></section>
       <section id="reader-holds" class="reader-page" hidden aria-labelledby="reader-holds-title"><div class="reader-heading"><div><h1 id="reader-holds-title">Yêu cầu giữ sách</h1><p class="subtitle">Yêu cầu được xếp theo thứ tự. Khi có bản, bạn sẽ thấy trạng thái “Sẵn sàng nhận”.</p></div><button class="secondary" type="button" data-reader-view="catalog">Tìm thêm sách</button></div><div id="reader-hold-list" class="reader-hold-list"></div><p id="reader-holds-empty" class="empty-state" hidden><strong>Bạn chưa có yêu cầu giữ sách</strong><span>Tra cứu sách rồi chọn Giữ sách để vào hàng đợi.</span></p></section>
+<section id="reader-favorites" class="reader-page" hidden aria-labelledby="reader-favorites-title"><div class="reader-heading"><div><h1 id="reader-favorites-title">Sách yêu thích</h1></div></div><div id="reader-favorite-list" class="reader-loan-list"></div><p id="reader-favorites-empty" class="empty-state" hidden><strong>Chưa có sách yêu thích</strong></p></section>
+<section id="reader-reviews" class="reader-page" hidden aria-labelledby="reader-reviews-title"><div class="reader-heading"><div><h1 id="reader-reviews-title">Đánh giá của tôi</h1><p class="subtitle">Sửa hoặc xoá các đánh giá bạn đã gửi (đang chờ duyệt hoặc đã duyệt).</p></div></div><div id="reader-review-list" class="reader-loan-list"></div><p id="reader-reviews-empty" class="empty-state" hidden><strong>Chưa có đánh giá</strong><span>Mở chi tiết sách để gửi đánh giá.</span></p></section>
+<section id="reader-suggest" class="reader-page" hidden aria-labelledby="reader-suggest-title"><div class="reader-heading"><div><h1 id="reader-suggest-title">Đề xuất mua sách</h1></div></div><form id="suggest-form" class="admin-form-grid"><label for="suggest-title">Tên sách<input id="suggest-title" required></label><label for="suggest-author">Tác giả<input id="suggest-author"></label><label for="suggest-reason">Lý do<textarea id="suggest-reason" rows="3"></textarea></label><div class="form-actions"><button class="primary" type="submit">Gửi đề xuất</button></div></form>
+<div class="heading" style="margin-top:1rem"><div><h2>Đề xuất đã gửi</h2></div></div>
+<div id="reader-suggestion-list" class="reader-loan-list"></div>
+<p id="reader-suggestions-empty" class="empty-state" hidden><strong>Chưa có đề xuất</strong></p></section>
+<section id="reader-fines" class="reader-page" hidden aria-labelledby="reader-fines-title"><div class="reader-heading"><div><h1 id="reader-fines-title">Tiền phạt</h1><p class="subtitle">Theo dõi các khoản phạt và thanh toán.</p></div></div><div id="reader-fine-list" class="reader-loan-list"></div><p id="reader-fines-empty" class="empty-state" hidden><strong>Không có khoản phạt</strong></p></section>
 <section id="reader-notifications" class="reader-page" hidden aria-labelledby="reader-notifications-title"><div class="reader-heading"><div><h1 id="reader-notifications-title">Thông báo</h1><p class="subtitle">Phiếu sắp hạn và yêu cầu giữ sách sẵn sàng.</p></div></div><div id="reader-notification-list" class="reader-loan-list"></div><p id="reader-notifications-empty" class="empty-state" hidden><strong>Không có thông báo mới</strong></p></section>
     </section>
 
@@ -158,6 +207,10 @@
           <button type="button" data-admin-view="readers"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-people"></use></svg><span>Độc giả</span></button>
           <button type="button" data-admin-view="users"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-user"></use></svg><span>Tài khoản</span></button>
           <button type="button" data-admin-view="reports"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-chart"></use></svg><span>Báo cáo</span></button>
+          <button type="button" data-admin-view="news"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-list"></use></svg><span>Tin tức</span></button>
+          <button type="button" data-admin-view="audit"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-list"></use></svg><span>Nhật ký</span></button>
+          <button type="button" data-admin-view="suggestions"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-list"></use></svg><span>Đề xuất mua</span></button>
+          <button type="button" data-admin-view="reviews"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-comment-square"></use></svg><span>Kiểm duyệt đánh giá</span></button>
           <button type="button" data-admin-view="settings"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-settings"></use></svg><span>Cài đặt</span></button>
           <button id="admin-open-desk" type="button"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-list"></use></svg><span>Quầy mượn–trả</span></button>
         </nav>
@@ -172,11 +225,19 @@
             <div><span>Tài khoản nhân viên</span><strong id="metric-staff">—</strong></div>
             <div><span>Phiếu còn sách đang mượn</span><strong id="metric-loans">—</strong></div>
           </div>
-          <section class="panel admin-welcome"><div><h2>Quản trị hệ thống</h2><p>Duy trì danh mục sách, thẻ độc giả và tài khoản nhân viên. Các thay đổi tồn kho được đối chiếu với số sách đang mượn.</p></div><div class="admin-shortcuts"><button type="button" data-admin-view="books">Mở quản lý sách</button><button type="button" data-admin-view="readers">Mở danh sách độc giả</button><button type="button" data-admin-view="users">Quản lý tài khoản</button></div></section>
+          <section class="panel admin-welcome"><div><h2>Quản trị hệ thống</h2><p>Duy trì danh mục sách, thẻ độc giả và tài khoản nhân viên. Các thay đổi tồn kho được đối chiếu với số sách đang mượn.</p></div><div class="admin-shortcuts"><button type="button" data-admin-view="books">Mở quản lý sách</button><button type="button" data-admin-view="readers">Mở danh sách độc giả</button><button type="button" data-admin-view="users">Quản lý tài khoản</button></div>
+        <div class="admin-shortcuts"><button id="backup-db" class="secondary" type="button">Sao lưu DB</button><button id="restore-open" class="quiet" type="button">Phục hồi</button></div>
+        <section id="restore-panel" class="panel" hidden aria-label="Phục hồi cơ sở dữ liệu">
+          <h2>Phục hồi cơ sở dữ liệu</h2>
+          <p class="form-help">Chọn bản sao lưu, sau đó nhập <strong>RESTORE</strong> để xác nhận. Hệ thống sẽ tạo bản sao lưu an toàn trước khi phục hồi.</p>
+          <label for="restore-file">Bản sao lưu<select id="restore-file"></select></label>
+          <label for="restore-confirm">Nhập RESTORE để xác nhận<input id="restore-confirm" maxlength="20" placeholder="RESTORE"></label>
+          <div class="actions"><button id="restore-run" class="danger" type="button">Phục hồi</button><button id="restore-cancel" type="button">Hủy</button></div>
+        </section></section>
         </section>
 
         <section id="admin-books" class="admin-page" aria-labelledby="admin-books-title" hidden>
-          <div class="heading"><div><p class="breadcrumb">Quản trị / Danh mục</p><h1 id="admin-books-title">Quản lý sách</h1><p class="subtitle">Thêm, sửa hoặc xóa đầu sách. Số bản đang mượn được bảo toàn khi sửa tồn kho.</p></div><button id="add-book" class="primary" type="button">＋ Thêm sách</button></div>
+          <div class="heading"><div><p class="breadcrumb">Quản trị / Danh mục</p><h1 id="admin-books-title">Quản lý sách</h1><p class="subtitle">Thêm, sửa hoặc xóa đầu sách. Số bản đang mượn được bảo toàn khi sửa tồn kho.</p></div><div class="heading-actions"><button id="add-book" class="primary" type="button">＋ Thêm sách</button><button id="import-books" class="secondary" type="button">Nhập CSV</button><button id="export-books" class="secondary" type="button">Xuất CSV</button><button id="import-xlsx" class="secondary" type="button">Nhập XLSX</button><button id="export-xlsx" class="secondary" type="button">Xuất XLSX</button><input id="import-file" type="file" accept=".csv" hidden><input id="import-xlsx-file" type="file" accept=".xlsx,.xls" hidden></div></div>
           <section class="panel admin-table-panel" aria-label="Danh sách sách"><div class="table-scroll"><table><caption class="sr">Danh mục sách</caption><thead><tr><th scope="col">Mã sách</th><th scope="col">Tên sách</th><th scope="col">Tác giả</th><th scope="col">Thể loại</th><th scope="col">Còn / Tổng</th><th scope="col"><span class="sr">Thao tác</span></th></tr></thead><tbody id="admin-book-rows"></tbody></table></div><p id="admin-books-empty" class="empty-state" hidden><strong>Chưa có sách trong danh mục</strong><span>Thêm đầu sách để bắt đầu quản lý kho.</span></p></section>
         </section>
 
@@ -202,7 +263,7 @@
         </section>
 
         <section id="admin-reader-detail" class="admin-page" aria-labelledby="admin-reader-detail-title" hidden>
-          <div class="heading"><div><h1 id="admin-reader-detail-title">Hồ sơ độc giả</h1><p id="admin-reader-detail-subtitle" class="subtitle"></p></div><div class="heading-actions"><button id="reader-detail-edit" type="button">Sửa thẻ</button><button id="reader-detail-loan" class="primary" type="button">Lập phiếu mượn</button></div></div>
+          <div class="heading"><div><h1 id="admin-reader-detail-title">Hồ sơ độc giả</h1><p id="admin-reader-detail-subtitle" class="subtitle"></p></div><div class="heading-actions"><button id="reader-detail-edit" type="button">Sửa thẻ</button><button id="reader-detail-unlock" type="button">Mở khóa</button><button id="reader-detail-loan" class="primary" type="button">Lập phiếu mượn</button></div></div>
           <section class="panel reader-admin-profile" aria-label="Thông tin thẻ độc giả"><div><span>Mã thẻ</span><strong id="reader-detail-code"></strong></div><div><span>Tên trên thẻ</span><strong id="reader-detail-name"></strong></div><div><span>Trạng thái</span><strong id="reader-detail-status"></strong></div></section>
           <section class="panel admin-table-panel" aria-label="Lịch sử phiếu mượn"><div class="panel-heading"><h2>Phiếu mượn của độc giả</h2></div><div class="table-scroll"><table><caption class="sr">Lịch sử phiếu mượn của độc giả</caption><thead><tr><th scope="col">Mã phiếu</th><th scope="col">Ngày mượn</th><th scope="col">Hạn trả</th><th scope="col">Đã trả</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead><tbody id="admin-reader-loan-rows"></tbody></table></div><p id="admin-reader-loans-empty" class="empty-state" hidden><strong>Chưa có phiếu mượn</strong><span>Phiếu sẽ hiện tại đây sau khi được lập ở quầy.</span></p></section>
         </section>
@@ -214,11 +275,13 @@
               <label for="book-code">Mã sách<input id="book-code" name="maSach" maxlength="20" placeholder="Để trống để tự động tạo"></label>
               <label for="book-title">Tên sách<input id="book-title" name="tenSach" maxlength="200" required></label>
                <label for="book-isbn">ISBN<input id="book-isbn" name="isbn" maxlength="20"></label>
+               <label for="book-cover">Bìa sách<input id="book-cover" type="file" accept="image/*"><input type="hidden" id="book-cover-url" name="anhBia"></label>
               <label for="book-author">Tác giả<select id="book-author" name="tenTG" required></select></label>
               <label for="book-category">Thể loại<select id="book-category" name="tenTL" required></select></label>
               <label for="book-publisher">Nhà xuất bản<select id="book-publisher" name="tenNXB"></select></label>
               <label for="book-year">Năm xuất bản<input id="book-year" name="namXuatBan" type="date"></label>
               <label for="book-shelf">Vị trí kệ<input id="book-shelf" name="viTriKe" maxlength="40"></label>
+               <label for="book-description">Mô tả<textarea id="book-description" name="moTa" rows="3"></textarea></label>
               <label for="book-total">Tổng số bản<input id="book-total" name="soLuongTong" type="number" min="1" max="100000" inputmode="numeric" required></label>
               <div class="form-actions"><button id="book-save" class="primary" type="submit">Lưu sách</button></div>
             </form>
@@ -231,8 +294,10 @@
             <form id="reader-admin-form" class="admin-form-grid reader-form">
               <label for="reader-code">Mã thẻ<input id="reader-code" name="maDG" maxlength="20" placeholder="Để trống để tự động tạo"></label>
               <label for="reader-name">Tên trên thẻ<input id="reader-name" name="tenTrenThe" maxlength="120" autocomplete="name" required></label>
-              <label for="reader-avatar">Ảnh đại diện<input id="reader-avatar" name="anhDaiDien" type="url" maxlength="255" placeholder="https://..."></label>
+              <label for="reader-avatar-file">Tải ảnh<input id="reader-avatar-file" type="file" accept="image/*"></label>
+<input id="reader-avatar" type="hidden">
               <label for="reader-status">Trạng thái thẻ<select id="reader-status" name="trangThaiThe"><option value="HOAT_DONG">Hoạt động</option><option value="KHOA">Đã khóa</option></select></label>
+              <label for="reader-lock-reason">Lý do khóa<input id="reader-lock-reason" name="lyDoKhoa" maxlength="255" placeholder="Nhập lý do nếu khóa thẻ"></label>
               <div class="form-actions"><button id="reader-save" class="primary" type="submit">Cấp thẻ</button></div>
             </form>
           </section>
@@ -246,7 +311,8 @@
               <label for="user-username">Tên đăng nhập<input id="user-username" name="tenDangNhap" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
               <label for="user-role">Vai trò<select id="user-role" name="vaiTro"><option value="THU_THU">Thủ thư</option><option value="ADMIN">Admin</option></select></label>
               <label for="user-password">Mật khẩu<input id="user-password" name="matKhau" type="password" autocomplete="new-password" minlength="8"></label>
-              <label for="user-avatar">Ảnh đại diện<input id="user-avatar" name="anhDaiDien" type="url" maxlength="255" placeholder="https://..."></label>
+              <label for="user-avatar-file">Tải ảnh<input id="user-avatar-file" type="file" accept="image/*"></label>
+<input id="user-avatar" type="hidden">
               <div class="form-actions"><button class="primary" type="submit">Lưu tài khoản</button></div>
             </form>
           </section>
@@ -258,6 +324,18 @@
             <dl id="settings-list" class="receipt-meta"></dl>
           </section>
         </section>
+        <section id="admin-suggestions" class="admin-page" aria-labelledby="admin-suggestions-title" hidden>
+          <div class="heading"><div><p class="breadcrumb">Quản trị / Đề xuất</p><h1 id="admin-suggestions-title">Đề xuất mua sách</h1></div></div>
+          <section class="panel admin-table-panel" aria-label="Đề xuất"><div class="table-scroll"><table><caption class="sr">Đề xuất mua</caption><thead><tr><th scope="col">Mã</th><th scope="col">Sách</th><th scope="col">Tác giả</th><th scope="col">Độc giả</th><th scope="col">Trạng thái</th><th scope="col"><span class="sr">Thao tác</span></th></tr></thead><tbody id="admin-suggestion-rows"></tbody></table></div><p id="admin-suggestions-empty" class="empty-state" hidden><strong>Chưa có đề xuất</strong></p></section>
+        </section>
+        <section id="admin-reviews" class="admin-page" aria-labelledby="admin-reviews-title" hidden>
+          <div class="heading"><div><p class="breadcrumb">Quản trị / Kiểm duyệt</p><h1 id="admin-reviews-title">Kiểm duyệt đánh giá</h1><p class="subtitle">Duyệt hoặc từ chối đánh giá của độc giả trước khi hiển thị công khai.</p></div></div>
+          <section class="panel admin-table-panel" aria-label="Đánh giá"><div class="table-scroll"><table><caption class="sr">Đánh giá</caption><thead><tr><th scope="col">Mã</th><th scope="col">Sách</th><th scope="col">Độc giả</th><th scope="col">Điểm</th><th scope="col">Nội dung</th><th scope="col">Trạng thái</th><th scope="col"><span class="sr">Thao tác</span></th></tr></thead><tbody id="admin-review-rows"></tbody></table></div><p id="admin-reviews-empty" class="empty-state" hidden><strong>Chưa có đánh giá</strong></p></section>
+        </section>
+        <section id="admin-audit" class="admin-page" aria-labelledby="admin-audit-title" hidden>
+          <div class="heading"><div><p class="breadcrumb">Quản trị / Nhật ký</p><h1 id="admin-audit-title">Nhật ký thao tác</h1><p class="subtitle">Ai sửa gì, lúc nào.</p></div></div>
+          <section class="panel admin-table-panel" aria-label="Nhật ký"><div class="table-scroll"><table><caption class="sr">Nhật ký</caption><thead><tr><th scope="col">Thời gian</th><th scope="col">Người thao tác</th><th scope="col">Hành động</th><th scope="col">Đối tượng</th><th scope="col">Mã</th></tr></thead><tbody id="admin-audit-rows"></tbody></table></div><p id="admin-audit-empty" class="empty-state" hidden><strong>Chưa có nhật ký</strong></p></section>
+        </section>
         <section id="admin-reports" class="admin-page" aria-labelledby="admin-reports-title" hidden>
           <div class="heading"><div><p class="breadcrumb">Quản trị / Báo cáo</p><h1 id="admin-reports-title">Báo cáo tổng hợp</h1><p class="subtitle">Số liệu tổng quan và xuất CSV.</p></div><button id="export-report" class="secondary" type="button">Xuất CSV</button></div>
           <section class="panel admin-metrics" aria-label="Báo cáo">
@@ -266,6 +344,23 @@
             <div><span>Nhân viên</span><strong id="report-staff">—</strong></div>
             <div><span>Phiếu còn mượn</span><strong id="report-loans">—</strong></div>
             <div><span>Yêu cầu giữ đang mở</span><strong id="report-holds">—</strong></div>
+          </section>
+          <section class="panel admin-table-panel" aria-label="Phiếu quá hạn"><div class="panel-heading"><h2>Phiếu quá hạn</h2></div><div class="table-scroll"><table><thead><tr><th>Mã phiếu</th><th>Độc giả</th><th>Hạn trả</th><th>Số cuốn</th></tr></thead><tbody id="report-overdue-rows"></tbody></table></div></section>
+          <section class="panel admin-table-panel" aria-label="Top sách"><div class="panel-heading"><h2>Sách mượn nhiều</h2></div><div class="table-scroll"><table><thead><tr><th>Mã sách</th><th>Tên sách</th><th>Tác giả</th><th>Lượt mượn</th></tr></thead><tbody id="report-top-rows"></tbody></table></div></section>
+          <section class="panel admin-table-panel" aria-label="Phạt"><div class="panel-heading"><h2>Tổng hợp phạt</h2></div><div class="table-scroll"><table><thead><tr><th>Mã phiếu</th><th>Độc giả</th><th>Tổng phạt</th><th>Đã trả</th><th>Còn lại</th></tr></thead><tbody id="report-fine-rows"></tbody></table></div></section>
+        </section>
+        <section id="admin-news" class="admin-page" aria-labelledby="admin-news-title" hidden>
+          <div class="heading"><div><p class="breadcrumb">Quản trị / Nội dung</p><h1 id="admin-news-title">Tin tức & Nội quy</h1><p class="subtitle">Quản lý tin tức, nội quy, FAQ, giờ mở cửa, liên hệ.</p></div><button id="add-news" class="primary" type="button">＋ Thêm</button></div>
+          <section class="panel admin-table-panel" aria-label="Nội dung"><div class="table-scroll"><table><caption class="sr">Nội dung</caption><thead><tr><th scope="col">Mã</th><th scope="col">Tiêu đề</th><th scope="col">Loại</th><th scope="col">Hiển thị</th><th scope="col"><span class="sr">Thao tác</span></th></tr></thead><tbody id="admin-news-rows"></tbody></table></div><p id="admin-news-empty" class="empty-state" hidden><strong>Chưa có nội dung</strong></p></section>
+          <section class="panel editor-panel" aria-label="Form nội dung" hidden id="news-editor">
+            <form id="news-form" class="admin-form-grid">
+              <label for="news-title">Tiêu đề<input id="news-title" name="tieuDe" maxlength="200" required></label>
+              <label for="news-type">Loại<select id="news-type" name="loai"><option value="TIN_TUC">Tin tức</option><option value="NOI_QUY">Nội quy</option><option value="GIO_MO_CUA">Giờ mở cửa</option><option value="FAQ">FAQ</option><option value="LIEN_HE">Liên hệ</option><option value="BANNER">Banner</option></select></label>
+              <label for="news-visible">Hiển thị<select id="news-visible" name="hienThi"><option value="1">Hiện</option><option value="0">Ẩn</option></select></label>
+              <label for="news-date">Ngày đăng<input id="news-date" name="ngayDang" type="date"></label>
+              <label for="news-content">Nội dung<textarea id="news-content" name="noiDung" rows="5" required></textarea></label>
+              <div class="form-actions"><button id="news-save" class="primary" type="submit">Lưu</button></div>
+            </form>
           </section>
         </section>
         <section id="admin-users" class="admin-page" aria-labelledby="admin-users-title" hidden>
@@ -279,6 +374,7 @@
       <aside class="sidebar" aria-label="Điều hướng quầy">
         <p class="sidebar-title">QUẦY NGHIỆP VỤ</p>
         <nav class="side-nav" aria-label="Nghiệp vụ mượn trả">
+          <button id="nav-dashboard" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#cil-speedometer"></use></svg><span>Dashboard</span></button>
           <button id="nav-loans" type="button" aria-current="page">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#cil-list"></use></svg>
             <span>Sổ mượn trả</span>
@@ -288,6 +384,9 @@
             <span>Lập phiếu mượn</span>
           </button>
           <button id="nav-holds" type="button"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-task"></use></svg><span>Hàng chờ giữ sách</span></button>
+      <button id="nav-reader-lookup" type="button"><svg class="icon" aria-hidden="true"><use href="/icons.svg#cil-people"></use></svg><span>Tra cứu độc giả</span></button>
+          <button id="nav-fines" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#cil-money"></use></svg><span>Quản lý phạt</span></button>
+          <button id="nav-stock" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#cil-list"></use></svg><span>Kiểm kê kho</span></button>
           <button id="nav-approvals" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="/icons.svg#cil-check"></use></svg><span>Duyệt phiếu</span></button>
         </nav>
         <div class="sidebar-foot">Mượn nhiều cuốn · trả từng cuốn</div>
@@ -298,9 +397,36 @@
           <div class="heading"><div><p class="breadcrumb">Mượn / Trả sách</p><h1 id="approval-queue-title">Duyệt phiếu mượn</h1><p class="subtitle">Phiếu chờ duyệt và đang chờ nhận.</p></div></div>
           <section class="panel admin-table-panel" aria-label="Phiếu chờ duyệt"><div class="table-scroll"><table><caption class="sr">Phiếu chờ duyệt</caption><thead><tr><th scope="col">Mã phiếu</th><th scope="col">Độc giả</th><th scope="col">Sách</th><th scope="col">Trạng thái</th><th scope="col"><span class="sr">Thao tác</span></th></tr></thead><tbody id="approval-rows"></tbody></table></div><p id="approval-empty" class="empty-state" hidden><strong>Không có phiếu chờ duyệt</strong></p></section>
         </section>
+        <section id="fines" class="view" aria-labelledby="fines-title" hidden>
+          <div class="heading"><div><p class="breadcrumb">Mượn / Trả sách</p><h1 id="fines-title">Quản lý phạt</h1><p class="subtitle">Theo dõi và ghi nhận thanh toán phạt.</p></div></div>
+          <section class="panel admin-table-panel" aria-label="Danh sách phạt"><div class="table-scroll"><table><caption class="sr">Phạt</caption><thead><tr><th scope="col">Mã phiếu</th><th scope="col">Độc giả</th><th scope="col">Tổng phạt</th><th scope="col">Đã trả</th><th scope="col">Còn lại</th><th scope="col"><span class="sr">Thao tác</span></th></tr></thead><tbody id="fine-rows"></tbody></table></div><p id="fines-empty" class="empty-state" hidden><strong>Không có phạt</strong></p></section>
+        </section>
+        <section id="stock-check" class="view" aria-labelledby="stock-check-title" hidden>
+          <div class="heading"><div><p class="breadcrumb">Mượn / Trả sách</p><h1 id="stock-check-title">Kiểm kê kho</h1><p class="subtitle">So sánh tồn hệ thống với bản sao.</p></div></div>
+          <section class="panel admin-table-panel" aria-label="Kiểm kê"><div class="table-scroll"><table><caption class="sr">Kiểm kê kho</caption><thead><tr><th scope="col">Mã sách</th><th scope="col">Tên sách</th><th scope="col">Tổng HT</th><th scope="col">Còn HT</th><th scope="col">Bản sao tổng</th><th scope="col">Bản sao còn</th><th scope="col">Lệch</th><th scope="col"><span class="sr">Thao tác</span></th></tr></thead><tbody id="stock-rows"></tbody></table></div><p id="stock-empty" class="empty-state" hidden><strong>Không có dữ liệu</strong></p></section>
+        </section>
+        <section id="reader-lookup" class="view" aria-labelledby="reader-lookup-title" hidden>
+          <div class="heading"><div><p class="breadcrumb">Mượn / Trả sách</p><h1 id="reader-lookup-title">Tra cứu độc giả</h1><p class="subtitle">Tra theo mã thẻ, xem phiếu và khoá/mở khoá thẻ.</p></div></div>
+          <section class="panel admin-table-panel" aria-label="Tra cứu">
+            <form id="reader-lookup-form" class="catalog-search">
+              <label for="reader-lookup-code">Mã thẻ<input id="reader-lookup-code" name="code" placeholder="DG01" required></label>
+              <button class="primary" type="submit">Tra cứu</button>
+            </form>
+            <div id="reader-lookup-result" class="panel" hidden></div>
+          </section>
+        </section>
         <section id="hold-queue" class="view" aria-labelledby="hold-queue-title" hidden>
           <div class="heading"><div><p class="breadcrumb">Mượn / Trả sách</p><h1 id="hold-queue-title">Yêu cầu giữ sách</h1><p class="subtitle">Bản sẵn sàng được giữ cho độc giả; chuyển thành phiếu khi giao sách tại quầy.</p></div></div>
           <section class="panel admin-table-panel" aria-label="Hàng đợi giữ sách"><div class="table-scroll"><table><caption class="sr">Các yêu cầu đang chờ hoặc sẵn sàng nhận</caption><thead><tr><th scope="col">Độc giả</th><th scope="col">Sách</th><th scope="col">Trạng thái</th><th scope="col"><span class="sr">Thao tác</span></th></tr></thead><tbody id="hold-queue-rows"></tbody></table></div><p id="hold-queue-empty" class="empty-state" hidden><strong>Chưa có yêu cầu đang xử lý</strong><span>Yêu cầu mới của độc giả sẽ xuất hiện tại đây.</span></p></section>
+        </section>
+        <section id="dashboard" class="view" aria-labelledby="dashboard-title">
+          <div class="heading"><div><p class="breadcrumb">Mượn / Trả sách</p><h1 id="dashboard-title">Dashboard thủ thư</h1><p class="subtitle">Phiếu chờ duyệt, sách đến hạn và quá hạn.</p></div></div>
+          <div class="admin-metrics" aria-label="Tổng quan">
+            <div><span>Chờ duyệt</span><strong id="dash-pending">—</strong></div>
+            <div><span>Đến hạn hôm nay</span><strong id="dash-due">—</strong></div>
+            <div><span>Quá hạn</span><strong id="dash-overdue">—</strong></div>
+          </div>
+          <section class="panel admin-table-panel" aria-label="Phiếu chờ duyệt"><div class="table-scroll"><table><caption class="sr">Phiếu chờ duyệt</caption><thead><tr><th scope="col">Mã phiếu</th><th scope="col">Độc giả</th><th scope="col">Trạng thái</th><th scope="col"><span class="sr">Thao tác</span></th></tr></thead><tbody id="dash-pending-rows"></tbody></table></div></section>
         </section>
         <section id="ledger" class="view" aria-labelledby="ledger-title">
           <div class="heading">
@@ -334,6 +460,7 @@
                 <div class="panel-heading"><span class="step-index">1</span><div><h2>Thẻ độc giả</h2><p>Tra cứu trạng thái trước khi chọn sách.</p></div></div>
                 <form id="card-form" class="inline-form">
                   <label for="card-code">Mã thẻ</label><div class="form-row"><input id="card-code" name="card-code" placeholder="Ví dụ: DG01" autocomplete="off" required><button class="secondary" type="submit">Kiểm tra thẻ</button></div>
+                  <button id="scan-card" class="quiet" type="button">Quét mã</button>
                 </form>
                 <p id="card-result" class="card-result" aria-live="polite"></p>
               </section>
@@ -341,6 +468,7 @@
                 <div class="panel-heading"><span class="step-index">2</span><div><h2>Chọn sách</h2><p>Tìm theo mã, tên sách hoặc tác giả.</p></div></div>
                 <form id="book-form" class="inline-form">
                   <label for="book-query">Tìm trong kho</label><div class="form-row"><input id="book-query" name="book-query" placeholder="Ví dụ: Java, Clean, S015" autocomplete="off"><button class="secondary" type="submit">Tìm sách</button></div>
+                  <button id="scan-book" class="quiet" type="button">Quét mã</button>
                 </form>
                 <ul id="book-list" class="items book-results" aria-live="polite"></ul>
               </section>
@@ -369,23 +497,98 @@
     </div>
   </main>
 
+  <dialog id="forgot-dialog" aria-labelledby="forgot-dialog-title">
+    <div class="dialog-head"><h2 id="forgot-dialog-title">Quên mật khẩu</h2><p id="forgot-subtitle" class="subtitle">Nhập Gmail đã đăng ký để nhận mã xác thực.</p></div>
+    <form id="forgot-form" class="login-form" novalidate>
+      <div id="forgot-step-email">
+        <label for="forgot-email">Gmail đã đăng ký</label>
+        <input id="forgot-email" type="email" autocomplete="email">
+        <div class="actions"><button type="button" data-close-dialog="forgot-dialog">Quay lại đăng nhập</button><button id="submit-forgot" type="button" class="primary">Gửi mã</button></div>
+      </div>
+      <div id="forgot-step-code" hidden>
+        <label for="forgot-code">Mã 6 số</label>
+        <input id="forgot-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" spellcheck="false" aria-describedby="forgot-code-hint">
+        <p id="forgot-code-hint" class="form-help" aria-live="polite" hidden></p>
+        <div class="actions"><button type="button" id="resend-forgot-code" class="quiet">Gửi lại mã</button><button id="submit-forgot-code" type="button" class="primary">Xác nhận</button></div>
+        <p class="account-switch"><button type="button" id="forgot-back-email" class="inline-button">Quay lại</button></p>
+      </div>
+      <div id="forgot-step-reset" hidden>
+        <label for="forgot-new-password">Mật khẩu mới</label>
+        <input id="forgot-new-password" type="password" minlength="8" autocomplete="new-password">
+        <label for="forgot-new-password2">Nhập lại mật khẩu</label>
+        <input id="forgot-new-password2" type="password" minlength="8" autocomplete="new-password">
+        <div class="actions"><button type="button" data-close-dialog="forgot-dialog">Hủy</button><button id="submit-forgot-reset" type="button" class="primary">Đổi mật khẩu</button></div>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="register-verify-dialog" aria-labelledby="register-verify-title">
+    <div class="dialog-head"><h2 id="register-verify-title">Nhập mã đăng ký</h2><p class="subtitle">Nhập mã 6 số đã gửi đến email để kích hoạt tài khoản.</p></div>
+    <form id="register-verify-form" class="login-form" novalidate>
+      <label for="register-verify-code">Mã 6 số</label>
+      <input id="register-verify-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" spellcheck="false" aria-describedby="register-verify-hint">
+      <p id="register-verify-hint" class="form-help" aria-live="polite" hidden></p>
+      <div class="actions"><button type="button" id="resend-register-code" class="quiet">Gửi lại mã</button><button id="submit-register-verify" type="button" class="primary">Xác nhận</button></div>
+      <p class="account-switch"><button type="button" data-close-dialog="register-verify-dialog" class="inline-button">Để sau</button></p>
+    </form>
+  </dialog>
+  <dialog id="password-dialog" aria-labelledby="password-dialog-title">
+    <div class="dialog-head"><h2 id="password-dialog-title">Đổi mật khẩu</h2></div>
+    <form id="password-form" class="login-form">
+      <label for="old-password">Mật khẩu hiện tại</label>
+      <input id="old-password" type="password" required>
+      <label for="new-password">Mật khẩu mới</label>
+      <input id="new-password" type="password" minlength="8" required>
+      <div class="actions"><button type="button" value="cancel">Hủy</button><button id="submit-password" type="button" class="primary">Lưu</button></div>
+    </form>
+  </dialog>
   <dialog id="confirm" aria-labelledby="dialog-title" aria-describedby="return-summary">
     <div class="dialog-head"><span class="dialog-mark" aria-hidden="true"><svg class="icon" focusable="false"><use href="/icons.svg#cil-warning"></use></svg></span><div><h2 id="dialog-title">Xác nhận trả sách</h2><p>Kiểm tra số cuốn và khoản phạt trước khi lưu.</p></div></div>
     <p id="return-summary" class="return-summary"></p>
     <ul id="return-lines" class="return-lines"></ul>
     <form method="dialog" class="actions"><button autofocus value="cancel">Quay lại</button><button id="submit-return" type="button" class="primary">Xác nhận trả</button></form>
   </dialog>
-  <dialog id="metadata-dialog" aria-labelledby="metadata-dialog-title">
-    <div class="dialog-head"><h2 id="metadata-dialog-title">Chỉnh sửa</h2></div>
-    <form id="metadata-form" class="admin-form-grid">
-      <input type="hidden" id="metadata-type">
-      <input type="hidden" id="metadata-id">
-      <label>Tên <input id="metadata-name" required></label>
-      <label>Mô tả <textarea id="metadata-description" rows="4"></textarea></label>
-      <label>Ảnh/Logo URL <input id="metadata-avatar" type="url"></label>
-      <label id="metadata-website-wrap">Website <input id="metadata-website" type="url"></label>
-    </form>
-    <div class="actions"><button type="button" value="cancel">Hủy</button><button id="metadata-save" type="button" class="primary">Lưu</button></div>
+  <section id="admin-metadata-editor" class="admin-page" aria-labelledby="admin-metadata-editor-title" hidden>
+    <div class="heading"><div><p class="breadcrumb">Quản trị / Danh mục</p><h1 id="admin-metadata-editor-title">Chỉnh sửa</h1><p id="admin-metadata-editor-subtitle" class="subtitle"></p></div><div class="heading-actions"><button id="metadata-back" class="quiet" type="button">Quay lại</button></div></div>
+    <section class="panel editor-panel" aria-label="Thông tin">
+      <form id="metadata-form" class="admin-form-grid">
+        <input type="hidden" id="metadata-type">
+        <input type="hidden" id="metadata-id">
+        <label for="metadata-name">Tên <input id="metadata-name" required></label>
+        <label for="metadata-description">Mô tả <textarea id="metadata-description" rows="4"></textarea></label>
+        <label for="metadata-avatar-file">Tải ảnh <input id="metadata-avatar-file" type="file" accept="image/*"></label>
+<input id="metadata-avatar" type="hidden">
+        <div id="metadata-author-wrap" hidden>
+          <label for="metadata-birth">Ngày sinh <input id="metadata-birth" type="date"></label>
+        </div>
+        <div id="metadata-publisher-wrap" hidden>
+          <label for="metadata-website">Website <input id="metadata-website" type="url" maxlength="255"></label>
+          <label for="metadata-address">Địa chỉ <input id="metadata-address" type="text" maxlength="255"></label>
+        </div>
+        <div class="form-actions"><button id="metadata-save" class="primary" type="submit">Lưu</button><button id="metadata-cancel" class="secondary" type="button">Hủy</button></div>
+      </form>
+    </section>
+  </section>
+  <dialog id="scan-dialog" aria-labelledby="scan-dialog-title">
+    <div class="dialog-head"><h2 id="scan-dialog-title">Quét mã</h2></div>
+    <video id="scan-video" autoplay playsinline style="width:100%;max-width:360px;border-radius:8px;"></video>
+    <p id="scan-status" class="form-help">Đưa mã vào khung hình.</p>
+    <div class="actions"><button id="scan-stop" type="button">Đóng</button></div>
   </dialog>
+  <section id="error-page" class="panel" hidden aria-labelledby="error-title">
+    <div class="heading"><div><p id="error-code" class="breadcrumb">Lỗi</p><h1 id="error-title">Đã xảy ra lỗi</h1><p id="error-desc" class="subtitle">Vui lòng thử lại hoặc quay về trang phù hợp.</p></div></div>
+    <div class="actions"><button id="error-home" class="primary" type="button">Về trang chủ</button><button id="error-back" type="button">Quay lại</button></div>
+  </section>
+
+  <footer id="site-footer" class="site-footer">
+    <div class="site-footer-inner">
+      <div><strong>Thư viện LibaryXXX</strong><p>Hệ thống quản lý thư viện.</p></div>
+      <nav aria-label="Liên kết chân trang">
+        <a href="#landing">Trang chủ</a>
+        <button id="footer-catalog" type="button" class="quiet">Danh mục</button>
+        <button id="footer-info" type="button" class="quiet">Thông tin</button>
+      </nav>
+      <p class="site-footer-copy">© 2026 Thư viện LibaryXXX.</p>
+    </div>
+  </footer>
 </body>
 </html>

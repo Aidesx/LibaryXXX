@@ -5,6 +5,11 @@ import { restoreAdminRoute } from './admin.js';
 import { ledger } from './desk.js';
 
 export function loginScreen() {
+  if (state.signedInUser) {
+    // đã đăng nhập thì không cho mở A1
+    void enter(state.signedInUser);
+    return;
+  }
   state.signedInUser = null;
   el('landing').hidden = true;
   el('public-nav').hidden = true;
