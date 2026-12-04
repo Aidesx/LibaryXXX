@@ -1,4 +1,3 @@
--- Case 3, MySQL 8.0.16+. Chạy trong một database trống đã chọn.
 SET NAMES utf8mb4;
 
 CREATE TABLE NguoiDung (
